@@ -1,0 +1,352 @@
+import type { CircleRecord } from '../types';
+
+export interface SpaceHint {
+  day?: string;
+  area?: string;
+  block?: string;
+  space?: string;
+}
+
+export interface FetchedUrlItem {
+  id: string;
+  inputUrl: string;
+  status: 'ok' | 'error';
+  error?: string;
+  sourceUrl: string;
+  snsUrl: string;
+  authorName: string;
+  screenName: string;
+  text: string;
+  photoUrls: string[];
+  hint: SpaceHint;
+  suggestedCircleId: string | null;
+}
+
+const X_STATUS_RE =
+  /https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com)\/([A-Za-z0-9_]+)\/status\/(\d+)/i;
+
+const DIRECT_IMAGE_RE =
+  /^https?:\/\/.+\.(?:png|jpe?g|webp|gif)(?:\?.*)?$/i;
+
+const PBS_TWIMG_RE = /^https?:\/\/pbs\.twimg\.com\/media\/.+/i;
+
+function toHalfWidth(str: string): string {
+  return str
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
+    )
+    .replace(/[－ー―‐]/g, '-');
+}
+
+export function extractUrlsFromInput(raw: string): string[] {
+  const matches = raw.match(/https?:\/\/[^\s"'<>）)］\]」』、。]+/g) ?? [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const m of matches) {
+    const cleaned = m.replace(/[.,;:!?]+$/, '');
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned);
+      result.push(cleaned);
+    }
+  }
+  return result;
+}
+
+export function extractSpaceHints(
+  rawText: string,
+  eventAreas: string[],
+  eventDays: string[]
+): SpaceHint {
+  const text = toHalfWidth(rawText);
+  const hint: SpaceHint = {};
+
+  // Day detection
+  const dayMatch = text.match(/([1-4])日目/);
+  if (dayMatch) {
+    const candidate = `${dayMatch[1]}日目`;
+    if (eventDays.includes(candidate)) {
+      hint.day = candidate;
+    }
+  } else if (eventDays.length === 1) {
+    hint.day = eventDays[0];
+  }
+
+  // Area + Block + Space detection (e.g., 東A-01a, 東4 あ01b, 西め-22ab, 南a05b)
+  const areaCandidates = [
+    ...eventAreas,
+    '東1', '東2', '東3', '東4', '東5', '東6', '東7', '東8',
+    '西1', '西2', '西3', '西4',
+    '南1', '南2', '南3', '南4',
+    '東', '西', '南',
+  ]
+    .filter((v, i, arr) => v && arr.indexOf(v) === i)
+    .sort((a, b) => b.length - a.length);
+
+  if (areaCandidates.length > 0) {
+    const escapedAreas = areaCandidates.map((a) =>
+      a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    );
+    const areaSpaceRe = new RegExp(
+      `(${escapedAreas.join('|')})\\s*([A-Za-zぁ-んァ-ヶ])[-\\s]?(\\d{1,2}[abAB]{1,2})`
+    );
+    const m = text.match(areaSpaceRe);
+    if (m) {
+      hint.area = m[1];
+      hint.block = m[2];
+      hint.space = m[3].toLowerCase();
+      return hint;
+    }
+  }
+
+  // Fallback: Block + Space without area (common in COMITIA / only events, e.g., あ01a, A-12b)
+  const blockSpaceRe = /(?:^|[\s「【『(\[])([A-Za-zぁ-んァ-ヶ])[-\s]?(\d{1,2}[abAB]{1,2})(?=[\s」】』)\],、。]|$)/;
+  const m2 = text.match(blockSpaceRe);
+  if (m2) {
+    hint.block = m2[1];
+    hint.space = m2[2].toLowerCase();
+  }
+
+  return hint;
+}
+
+export function suggestMatchingCircle(
+  item: Pick<FetchedUrlItem, 'screenName' | 'authorName' | 'hint'>,
+  existingCircles: CircleRecord[]
+): string | null {
+  const screenLower = item.screenName.toLowerCase();
+
+  // 1. Match by X handle in snsUrl or sourceUrl
+  if (screenLower) {
+    const byHandle = existingCircles.find((c) => {
+      const urls = `${c.snsUrl} ${c.sourceUrl}`.toLowerCase();
+      return (
+        urls.includes(`x.com/${screenLower}`) ||
+        urls.includes(`twitter.com/${screenLower}`) ||
+        urls.includes(`@${screenLower}`)
+      );
+    });
+    if (byHandle) return byHandle.id;
+  }
+
+  // 2. Match by extracted block + space
+  if (item.hint.block && item.hint.space) {
+    const targetBlock = item.hint.block.toLowerCase();
+    const targetSpace = item.hint.space.toLowerCase();
+    const bySpace = existingCircles.find((c) => {
+      if (
+        c.block.trim().toLowerCase() !== targetBlock ||
+        c.space.trim().toLowerCase() !== targetSpace
+      ) {
+        return false;
+      }
+      if (item.hint.area && c.area && !c.area.startsWith(item.hint.area) && !item.hint.area.startsWith(c.area)) {
+        return false;
+      }
+      if (item.hint.day && c.day && c.day !== item.hint.day) {
+        return false;
+      }
+      return true;
+    });
+    if (bySpace) return bySpace.id;
+  }
+
+  // 3. Match by author or circle name
+  const authorClean = item.authorName.trim().toLowerCase();
+  if (authorClean.length >= 2) {
+    const byName = existingCircles.find((c) => {
+      const cName = c.name.trim().toLowerCase();
+      const cAuthor = c.author.trim().toLowerCase();
+      return (
+        (cAuthor && (cAuthor === authorClean || authorClean.includes(cAuthor))) ||
+        (cName && authorClean.includes(cName))
+      );
+    });
+    if (byName) return byName.id;
+  }
+
+  return null;
+}
+
+interface FxTwitterPhoto {
+  url?: string;
+}
+
+interface FxTwitterResponse {
+  code?: number;
+  message?: string;
+  tweet?: {
+    text?: string;
+    author?: {
+      name?: string;
+      screen_name?: string;
+    };
+    media?: {
+      photos?: FxTwitterPhoto[];
+      all?: { type?: string; url?: string }[];
+    };
+  };
+}
+
+export async function fetchOshinagakiFromUrl(
+  inputUrl: string,
+  eventAreas: string[],
+  eventDays: string[],
+  existingCircles: CircleRecord[]
+): Promise<FetchedUrlItem> {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  // Case 1: Direct image URL (pbs.twimg.com or .png/.jpg/.webp)
+  if (DIRECT_IMAGE_RE.test(inputUrl) || PBS_TWIMG_RE.test(inputUrl)) {
+    return {
+      id,
+      inputUrl,
+      status: 'ok',
+      sourceUrl: inputUrl,
+      snsUrl: '',
+      authorName: '画像URLから登録',
+      screenName: '',
+      text: '',
+      photoUrls: [inputUrl],
+      hint: eventDays.length === 1 ? { day: eventDays[0] } : {},
+      suggestedCircleId: null,
+    };
+  }
+
+  // Case 2: X / Twitter status URL via FxTwitter API
+  const xMatch = inputUrl.match(X_STATUS_RE);
+  if (!xMatch) {
+    return {
+      id,
+      inputUrl,
+      status: 'error',
+      error: 'XのポストURLまたは画像直リンク以外は非対応よ',
+      sourceUrl: inputUrl,
+      snsUrl: '',
+      authorName: '',
+      screenName: '',
+      text: '',
+      photoUrls: [],
+      hint: {},
+      suggestedCircleId: null,
+    };
+  }
+
+  const [, rawUser, tweetId] = xMatch;
+  const apiUrl = `https://api.fxtwitter.com/${rawUser}/status/${tweetId}`;
+
+  try {
+    const res = await fetch(apiUrl);
+    if (!res.ok) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: `ポストを取得できなかったわ（HTTP ${res.status} / 非公開・削除済の可能性）`,
+        sourceUrl: inputUrl,
+        snsUrl: '',
+        authorName: '',
+        screenName: rawUser,
+        text: '',
+        photoUrls: [],
+        hint: {},
+        suggestedCircleId: null,
+      };
+    }
+
+    const data = (await res.json()) as FxTwitterResponse;
+    const tweet = data.tweet;
+    if (!tweet) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: 'ポストの中身が空だったわ',
+        sourceUrl: inputUrl,
+        snsUrl: '',
+        authorName: '',
+        screenName: rawUser,
+        text: '',
+        photoUrls: [],
+        hint: {},
+        suggestedCircleId: null,
+      };
+    }
+
+    const photosFromPhotos = (tweet.media?.photos ?? [])
+      .map((p) => p.url)
+      .filter((u): u is string => Boolean(u));
+    const photosFromAll = (tweet.media?.all ?? [])
+      .filter((m) => m.type === 'photo' && m.url)
+      .map((m) => m.url!);
+    const photoUrls = photosFromPhotos.length > 0 ? photosFromPhotos : photosFromAll;
+
+    const screenName = tweet.author?.screen_name ?? rawUser;
+    const authorName = tweet.author?.name ?? screenName;
+    const text = tweet.text ?? '';
+    const sourceUrl = `https://x.com/${screenName}/status/${tweetId}`;
+    const snsUrl = `https://x.com/${screenName}`;
+    const hint = extractSpaceHints(text, eventAreas, eventDays);
+
+    if (photoUrls.length === 0) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: 'このポストには画像が付いていないわ',
+        sourceUrl,
+        snsUrl,
+        authorName,
+        screenName,
+        text,
+        photoUrls: [],
+        hint,
+        suggestedCircleId: null,
+      };
+    }
+
+    const suggestedCircleId = suggestMatchingCircle(
+      { screenName, authorName, hint },
+      existingCircles
+    );
+
+    return {
+      id,
+      inputUrl,
+      status: 'ok',
+      sourceUrl,
+      snsUrl,
+      authorName,
+      screenName,
+      text,
+      photoUrls,
+      hint,
+      suggestedCircleId,
+    };
+  } catch (err) {
+    return {
+      id,
+      inputUrl,
+      status: 'error',
+      error:
+        err instanceof Error
+          ? `通信エラー: ${err.message}`
+          : 'ポスト取得中に通信エラーが起きたわ',
+      sourceUrl: inputUrl,
+      snsUrl: '',
+      authorName: '',
+      screenName: rawUser,
+      text: '',
+      photoUrls: [],
+      hint: {},
+      suggestedCircleId: null,
+    };
+  }
+}
+
+export async function downloadImageBlob(url: string): Promise<Blob> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`画像ダウンロード失敗 (HTTP ${res.status})`);
+  }
+  return res.blob();
+}
