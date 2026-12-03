@@ -48,6 +48,17 @@ export interface OshinagakiImage {
   createdAt: number;
 }
 
+export interface EventMapImage {
+  id: string;
+  eventId: string;
+  name: string;
+  blob: Blob;
+  mimeType: string;
+  width: number;
+  height: number;
+  createdAt: number;
+}
+
 export interface FilterState {
   day: string; // 'all' | '1日目' | ...
   area: string; // 'all' | '東' | '西' | '南' | '企業' | 'other'

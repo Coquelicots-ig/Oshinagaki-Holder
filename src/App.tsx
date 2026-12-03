@@ -13,6 +13,7 @@ import { CircleFormModal } from './components/CircleFormModal';
 import { EventModal } from './components/EventModal';
 import { DataModal, type DataModalTab } from './components/DataModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { MapViewerModal } from './components/MapViewerModal';
 
 const STORAGE_EVENT_KEY = 'comiket-oshinagaki:currentEventId';
 const STORAGE_LOCK_KEY = 'comiket-oshinagaki:isLocked';
@@ -30,6 +31,7 @@ export function App() {
   const [editingCircle, setEditingCircle] = useState<CircleRecord | null | undefined>(undefined);
   const [confirmCollectedCircle, setConfirmCollectedCircle] = useState<CircleRecord | null>(null);
   const [showEventModal, setShowEventModal] = useState(false);
+  const [showMapModal, setShowMapModal] = useState(false);
   const [dataModalTab, setDataModalTab] = useState<DataModalTab | null>(null);
 
   const events = useLiveQuery(() => db.events.orderBy('createdAt').reverse().toArray(), []) ?? [];
@@ -74,6 +76,13 @@ export function App() {
           : [],
       [currentEvent?.id]
     ) ?? [];
+
+  const mapsCount =
+    useLiveQuery(
+      async (): Promise<number> =>
+        currentEvent ? db.eventMaps.where('eventId').equals(currentEvent.id).count() : 0,
+      [currentEvent?.id]
+    ) ?? 0;
 
   const days = currentEvent?.days ?? ['1日目', '2日目', '3日目'];
   const isSingleDay = days.length <= 1;
@@ -169,8 +178,10 @@ export function App() {
       <HeaderBar
         currentEvent={currentEvent}
         circles={allCircles}
+        mapsCount={mapsCount}
         isLocked={isLocked}
         onToggleLock={handleToggleLock}
+        onOpenMaps={() => setShowMapModal(true)}
         onOpenEvents={() => setShowEventModal(true)}
         onOpenData={() => setDataModalTab('url')}
         onAddCircle={() => setEditingCircle(null)}
@@ -249,6 +260,16 @@ export function App() {
           currentEventId={currentEvent?.id ?? null}
           onSelect={handleSelectEvent}
           onClose={() => setShowEventModal(false)}
+        />
+      )}
+
+      {/* Venue Map Viewer Modal */}
+      {showMapModal && currentEvent && (
+        <MapViewerModal
+          eventId={currentEvent.id}
+          eventName={currentEvent.name}
+          isLocked={isLocked}
+          onClose={() => setShowMapModal(false)}
         />
       )}
 

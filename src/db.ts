@@ -1,10 +1,11 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { CircleRecord, EventRecord, OshinagakiImage } from './types';
+import type { CircleRecord, EventMapImage, EventRecord, OshinagakiImage } from './types';
 
 class OshinagakiDB extends Dexie {
   events!: EntityTable<EventRecord, 'id'>;
   circles!: EntityTable<CircleRecord, 'id'>;
   images!: EntityTable<OshinagakiImage, 'id'>;
+  eventMaps!: EntityTable<EventMapImage, 'id'>;
 
   constructor() {
     super('ComiketOshinagakiDB');
@@ -12,6 +13,12 @@ class OshinagakiDB extends Dexie {
       events: 'id, createdAt',
       circles: 'id, eventId, day, area, oshinagakiStatus, priority, collected, assigneeType, updatedAt',
       images: 'id, circleId, eventId, createdAt',
+    });
+    this.version(2).stores({
+      events: 'id, createdAt',
+      circles: 'id, eventId, day, area, oshinagakiStatus, priority, collected, assigneeType, updatedAt',
+      images: 'id, circleId, eventId, createdAt',
+      eventMaps: 'id, eventId, createdAt',
     });
   }
 }
@@ -94,38 +101,45 @@ export async function deleteCircleWithImages(circleId: string): Promise<void> {
 export async function clearEventCircles(eventId: string): Promise<{
   deletedCircles: number;
   deletedImages: number;
+  deletedMaps: number;
 }> {
-  return db.transaction('rw', db.circles, db.images, async () => {
+  return db.transaction('rw', db.circles, db.images, db.eventMaps, async () => {
     const deletedImages = await db.images.where('eventId').equals(eventId).delete();
     const deletedCircles = await db.circles.where('eventId').equals(eventId).delete();
-    return { deletedCircles, deletedImages };
+    const deletedMaps = await db.eventMaps.where('eventId').equals(eventId).delete();
+    return { deletedCircles, deletedImages, deletedMaps };
   });
 }
 
 export async function getEventStorageStats(eventId: string): Promise<{
   circlesCount: number;
   imagesCount: number;
+  mapsCount: number;
   totalBytes: number;
 }> {
-  const [circlesCount, images] = await Promise.all([
+  const [circlesCount, images, maps] = await Promise.all([
     db.circles.where('eventId').equals(eventId).count(),
     db.images.where('eventId').equals(eventId).toArray(),
+    db.eventMaps.where('eventId').equals(eventId).toArray(),
   ]);
-  const totalBytes = images.reduce(
+  const imagesBytes = images.reduce(
     (sum, img) => sum + (img.fullBlob?.size ?? 0) + (img.thumbBlob?.size ?? 0),
     0
   );
+  const mapsBytes = maps.reduce((sum, m) => sum + (m.blob?.size ?? 0), 0);
   return {
     circlesCount,
     imagesCount: images.length,
-    totalBytes,
+    mapsCount: maps.length,
+    totalBytes: imagesBytes + mapsBytes,
   };
 }
 
 export async function deleteEventWithData(eventId: string): Promise<void> {
-  await db.transaction('rw', db.events, db.circles, db.images, async () => {
+  await db.transaction('rw', db.events, db.circles, db.images, db.eventMaps, async () => {
     await db.images.where('eventId').equals(eventId).delete();
     await db.circles.where('eventId').equals(eventId).delete();
+    await db.eventMaps.where('eventId').equals(eventId).delete();
     await db.events.delete(eventId);
   });
 }

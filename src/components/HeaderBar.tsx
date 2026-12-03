@@ -1,11 +1,13 @@
-import { ChevronDown, Database, Lock, Plus, Unlock } from 'lucide-react';
+import { ChevronDown, Database, Lock, Map as MapIcon, Plus, Unlock } from 'lucide-react';
 import type { CircleRecord, EventRecord } from '../types';
 
 interface HeaderBarProps {
   currentEvent: EventRecord | null;
   circles: CircleRecord[];
+  mapsCount: number;
   isLocked: boolean;
   onToggleLock: () => void;
+  onOpenMaps: () => void;
   onOpenEvents: () => void;
   onOpenData: () => void;
   onAddCircle: () => void;
@@ -14,8 +16,10 @@ interface HeaderBarProps {
 export function HeaderBar({
   currentEvent,
   circles,
+  mapsCount,
   isLocked,
   onToggleLock,
+  onOpenMaps,
   onOpenEvents,
   onOpenData,
   onAddCircle,
@@ -44,6 +48,18 @@ export function HeaderBar({
           </button>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenMaps}
+              aria-label="会場マップを開く"
+              className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-sky-300 transition active:scale-95 hover:bg-slate-700"
+              title="会場マップを開く"
+            >
+              <MapIcon className="h-4 w-4" />
+              {mapsCount > 0 && (
+                <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-sky-400" />
+              )}
+            </button>
             <button
               type="button"
               onClick={onToggleLock}

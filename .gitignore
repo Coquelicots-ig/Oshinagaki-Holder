@@ -3,5 +3,6 @@ dist
 dist-ssr
 *.local
 *.csv
+local_maps
 .DS_Store
 Thumbs.db

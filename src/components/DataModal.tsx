@@ -57,6 +57,7 @@ export function DataModal({
   const [storageStats, setStorageStats] = useState<{
     circlesCount: number;
     imagesCount: number;
+    mapsCount: number;
     totalBytes: number;
   } | null>(null);
 
@@ -86,7 +87,7 @@ export function DataModal({
     try {
       const res = await clearEventCircles(eventId);
       setStatusMessage(
-        `「${eventName}」のデータ（サークル${res.deletedCircles}件・画像${res.deletedImages}枚）を全削除したわよ。`
+        `「${eventName}」のデータ（サークル${res.deletedCircles}件・画像${res.deletedImages}枚・マップ${res.deletedMaps}枚）を全削除したわよ。`
       );
       await refreshStats();
       onRestored();
@@ -191,7 +192,7 @@ export function DataModal({
       }
       const res = await restoreBackupZip(file, mode);
       setStatusMessage(
-        `復元完了よ（イベント${res.eventsCount}件・サークル${res.circlesCount}件・画像${res.imagesCount}枚）`
+        `復元完了よ（イベント${res.eventsCount}件・サークル${res.circlesCount}件・画像${res.imagesCount}枚・マップ${res.mapsCount}枚）`
       );
       onRestored();
     } catch (err) {
@@ -441,6 +442,11 @@ export function DataModal({
                     <span>
                       画像 <strong>{storageStats.imagesCount}枚</strong>
                     </span>
+                    {storageStats.mapsCount > 0 && (
+                      <span>
+                        マップ <strong>{storageStats.mapsCount}枚</strong>
+                      </span>
+                    )}
                     <span>
                       使用容量 <strong>約 {formatBytes(storageStats.totalBytes)}</strong>
                     </span>
@@ -453,7 +459,8 @@ export function DataModal({
                     busy ||
                     (storageStats !== null &&
                       storageStats.circlesCount === 0 &&
-                      storageStats.imagesCount === 0)
+                      storageStats.imagesCount === 0 &&
+                      storageStats.mapsCount === 0)
                   }
                   onClick={() => setConfirmClearEvent(true)}
                   className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 py-2.5 text-xs font-bold text-white transition active:scale-[0.98] hover:bg-rose-500 disabled:opacity-40"
