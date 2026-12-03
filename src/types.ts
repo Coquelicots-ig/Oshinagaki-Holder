@@ -32,6 +32,9 @@ export interface CircleRecord {
   sourceUrl: string;
   snsUrl: string;
   imageIds: string[];
+  mapId?: string;
+  mapX?: number; // 0..100 (%)
+  mapY?: number; // 0..100 (%)
   createdAt: number;
   updatedAt: number;
 }

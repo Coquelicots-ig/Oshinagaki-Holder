@@ -268,7 +268,13 @@ export function App() {
         <MapViewerModal
           eventId={currentEvent.id}
           eventName={currentEvent.name}
+          circles={allCircles}
           isLocked={isLocked}
+          onOpenOshinagaki={(circleId) => {
+            setShowMapModal(false);
+            setViewerCircleId(circleId);
+          }}
+          onRequestToggleCollected={(circle) => setConfirmCollectedCircle(circle)}
           onClose={() => setShowMapModal(false)}
         />
       )}
