@@ -101,6 +101,12 @@ export function DataModal({
     setErrorMessage(null);
     setStatusMessage(null);
     try {
+      if (file.size === 0) {
+        setErrorMessage(
+          'ファイルの中身が空だったわ（Google Driveから直接読めない場合は、一度端末にダウンロードしてから選んでみて）。'
+        );
+        return;
+      }
       const buf = await file.arrayBuffer();
       const text = decodeCsvBuffer(buf);
       const parsed = parseCirclesFromCsv(text);
@@ -177,6 +183,12 @@ export function DataModal({
     setErrorMessage(null);
     setStatusMessage(null);
     try {
+      if (file.size === 0) {
+        setErrorMessage(
+          'ZIPの中身が空だったわ（Google Driveから直接読めない場合は、一度端末にダウンロードしてから選んでみて）。'
+        );
+        return;
+      }
       const res = await restoreBackupZip(file, mode);
       setStatusMessage(
         `復元完了よ（イベント${res.eventsCount}件・サークル${res.circlesCount}件・画像${res.imagesCount}枚）`
@@ -274,7 +286,6 @@ export function DataModal({
                 <span>CSVファイルを選ぶ（Google Drive等）</span>
                 <input
                   type="file"
-                  accept=".csv,text/csv"
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
@@ -385,7 +396,6 @@ export function DataModal({
                       <span>ZIPを追加復元</span>
                       <input
                         type="file"
-                        accept=".zip,application/zip"
                         className="hidden"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
@@ -400,7 +410,6 @@ export function DataModal({
                       <span>ZIPで丸ごと置換</span>
                       <input
                         type="file"
-                        accept=".zip,application/zip"
                         className="hidden"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
