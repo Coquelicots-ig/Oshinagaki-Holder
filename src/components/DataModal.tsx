@@ -12,6 +12,7 @@ import { clearEventCircles, db, getEventStorageStats } from '../db';
 import type { CircleRecord } from '../types';
 import {
   buildCircleRecordsFromCsv,
+  buildCsvMergePlan,
   decodeCsvBuffer,
   parseCirclesFromCsv,
   type ParsedCsvCircle,
@@ -48,6 +49,7 @@ export function DataModal({
     format: 'webcatalog' | 'generic';
     circles: ParsedCsvCircle[];
   } | null>(null);
+  const [csvMergeMode, setCsvMergeMode] = useState<'merge' | 'append'>('merge');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,14 +115,32 @@ export function DataModal({
     }
   };
 
+  const csvMergePlan = csvPreview
+    ? buildCsvMergePlan(csvPreview.circles, existingCircles, eventId, csvPreview.format)
+    : null;
+
   const handleImportCsv = async () => {
     if (!csvPreview || busy) return;
     setBusy(true);
     setErrorMessage(null);
     try {
-      const records = buildCircleRecordsFromCsv(csvPreview.circles, eventId);
-      await db.circles.bulkAdd(records);
-      setStatusMessage(`${records.length}件のサークルを「${eventName}」に取り込んだわよ！`);
+      if (csvMergeMode === 'merge' && csvMergePlan) {
+        await db.transaction('rw', db.circles, async () => {
+          if (csvMergePlan.toInsert.length > 0) {
+            await db.circles.bulkAdd(csvMergePlan.toInsert);
+          }
+          if (csvMergePlan.toUpdate.length > 0) {
+            await db.circles.bulkPut(csvMergePlan.toUpdate);
+          }
+        });
+        setStatusMessage(
+          `「${eventName}」に反映したわよ（新規 ${csvMergePlan.toInsert.length}件・上書き更新 ${csvMergePlan.toUpdate.length}件）`
+        );
+      } else {
+        const records = buildCircleRecordsFromCsv(csvPreview.circles, eventId);
+        await db.circles.bulkAdd(records);
+        setStatusMessage(`${records.length}件のサークルを「${eventName}」に追加したわよ！`);
+      }
       setCsvPreview(null);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : '取り込みに失敗したわ');
@@ -246,12 +266,12 @@ export function DataModal({
                 </h3>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                コミケWebカタログのCSV（Shift-JIS / UTF-8）と、汎用CSV（サークル名・日程・地区・ブロック・スペース等）の両方に対応してるわ。取り込んだサークルは「お品書き待ち」として登録されるわよ。
+                コミケWebカタログCSV（Shift-JIS / UTF-8）と汎用CSVの両対応よ。Google Drive上の同じCSVを何度読み直しても、既存の画像・回収済・支払額を残したまま重複マージできるわ。
               </p>
 
               <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-indigo-300 bg-indigo-50/50 py-3 text-xs font-bold text-indigo-700 transition hover:bg-indigo-50">
                 <Upload className="h-4 w-4" />
-                <span>CSVファイルを選ぶ</span>
+                <span>CSVファイルを選ぶ（Google Drive等）</span>
                 <input
                   type="file"
                   accept=".csv,text/csv"
@@ -270,7 +290,36 @@ export function DataModal({
                     {csvPreview.format === 'webcatalog' ? 'Webカタログ形式' : '汎用CSV形式'}：
                     {csvPreview.circles.length}件を検出したわ
                   </p>
-                  <ul className="mt-1.5 max-h-32 space-y-1 overflow-y-auto text-[11px] text-slate-600">
+
+                  {csvMergePlan && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCsvMergeMode('merge')}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                          csvMergeMode === 'merge'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-white text-slate-600 ring-1 ring-slate-200'
+                        }`}
+                      >
+                        重複マージ（新規 {csvMergePlan.toInsert.length} / 更新{' '}
+                        {csvMergePlan.toUpdate.length}）
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCsvMergeMode('append')}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                          csvMergeMode === 'append'
+                            ? 'bg-slate-800 text-white'
+                            : 'bg-white text-slate-600 ring-1 ring-slate-200'
+                        }`}
+                      >
+                        すべて新規追加
+                      </button>
+                    </div>
+                  )}
+
+                  <ul className="mt-2 max-h-32 space-y-1 overflow-y-auto text-[11px] text-slate-600">
                     {csvPreview.circles.slice(0, 8).map((c, idx) => (
                       <li key={idx} className="truncate">
                         [{c.day} {c.area}
@@ -297,7 +346,9 @@ export function DataModal({
                       onClick={() => void handleImportCsv()}
                       className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-40"
                     >
-                      {csvPreview.circles.length}件を取り込む
+                      {csvMergeMode === 'merge'
+                        ? 'マージして取り込む'
+                        : `${csvPreview.circles.length}件を追加する`}
                     </button>
                   </div>
                 </div>

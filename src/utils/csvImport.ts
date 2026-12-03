@@ -233,3 +233,109 @@ export function buildCircleRecordsFromCsv(
     updatedAt: now + idx,
   }));
 }
+
+function normKey(s: string): string {
+  return s
+    .trim()
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
+    )
+    .toLowerCase();
+}
+
+export interface CsvMergePlan {
+  toInsert: CircleRecord[];
+  toUpdate: CircleRecord[];
+}
+
+/**
+ * Matches parsed CSV rows against existing circles in the same event.
+ * Preserves existing images, oshinagakiStatus, collected, spent, assignee, and sourceUrl
+ * while updating metadata (space, name, author, snsUrl, memo, budget) from CSV.
+ */
+export function buildCsvMergePlan(
+  parsed: ParsedCsvCircle[],
+  existingCircles: CircleRecord[],
+  eventId: string,
+  format: 'webcatalog' | 'generic'
+): CsvMergePlan {
+  const now = Date.now();
+  const toInsert: CircleRecord[] = [];
+  const toUpdate: CircleRecord[] = [];
+  const matchedIds = new Set<string>();
+
+  for (let idx = 0; idx < parsed.length; idx++) {
+    const p = parsed[idx];
+    const pBlock = normKey(p.block);
+    const pSpace = normKey(p.space);
+    const pArea = normKey(p.area);
+    const pName = normKey(p.name);
+
+    let match: CircleRecord | undefined;
+
+    // 1. Match by space (block + space + optional area/day)
+    if (pBlock && pSpace) {
+      match = existingCircles.find((c) => {
+        if (matchedIds.has(c.id)) return false;
+        if (normKey(c.block) !== pBlock || normKey(c.space) !== pSpace) return false;
+        if (pArea && c.area && normKey(c.area) !== pArea) return false;
+        if (p.day && c.day && c.day !== p.day) return false;
+        return true;
+      });
+    }
+
+    // 2. Fallback: Match by exact normalized circle name
+    if (!match && pName) {
+      match = existingCircles.find((c) => {
+        if (matchedIds.has(c.id)) return false;
+        if (normKey(c.name) !== pName) return false;
+        if (p.day && c.day && c.day !== p.day) return false;
+        return true;
+      });
+    }
+
+    if (match) {
+      matchedIds.add(match.id);
+      toUpdate.push({
+        ...match,
+        name: p.name || match.name,
+        author: p.author || match.author,
+        day: p.day || match.day,
+        area: p.area || match.area,
+        block: p.block || match.block,
+        space: p.space || match.space,
+        snsUrl: p.snsUrl || match.snsUrl,
+        memo: p.memo || match.memo,
+        budget: p.budget > 0 ? p.budget : match.budget,
+        priority: format === 'webcatalog' ? p.priority : match.priority,
+        updatedAt: now + idx,
+      });
+    } else {
+      toInsert.push({
+        id: createId(),
+        eventId,
+        name: p.name,
+        author: p.author,
+        day: p.day,
+        area: p.area,
+        block: p.block,
+        space: p.space,
+        oshinagakiStatus: 'waiting',
+        priority: p.priority,
+        collected: false,
+        assigneeType: 'self',
+        assigneeNote: '',
+        budget: p.budget,
+        spent: 0,
+        memo: p.memo,
+        sourceUrl: '',
+        snsUrl: p.snsUrl,
+        imageIds: [],
+        createdAt: now + idx,
+        updatedAt: now + idx,
+      });
+    }
+  }
+
+  return { toInsert, toUpdate };
+}
