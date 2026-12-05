@@ -5,7 +5,6 @@ import {
   ChevronRight,
   ExternalLink,
   Pencil,
-  ShoppingBag,
   X,
   ZoomIn,
   ZoomOut,
@@ -36,7 +35,6 @@ export function OshinagakiViewer({
   const [activeIndex, setActiveIndex] = useState(0);
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [spentDraft, setSpentDraft] = useState<string>('');
   const [showDetails, setShowDetails] = useState(true);
   const [confirmingCollected, setConfirmingCollected] = useState(false);
 
@@ -50,12 +48,37 @@ export function OshinagakiViewer({
   );
   const fullUrl = useObjectUrl(currentImage?.fullBlob);
 
-  // Sync spent input when circle changes
+  // Keep screen awake while viewing oshinagaki (Screen Wake Lock API)
   useEffect(() => {
-    if (circle) {
-      setSpentDraft(circle.spent > 0 ? String(circle.spent) : '');
-    }
-  }, [circle?.id, circle?.spent]);
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let disposed = false;
+
+    const acquire = async () => {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (!nav.wakeLock || disposed) return;
+      try {
+        sentinel = await nav.wakeLock.request('screen');
+      } catch {
+        // Ignore permission/low-battery rejections
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void acquire();
+      }
+    };
+
+    void acquire();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      void sentinel?.release().catch(() => {});
+    };
+  }, []);
 
   // Reset zoom when switching images
   useEffect(() => {
@@ -101,23 +124,12 @@ export function OshinagakiViewer({
 
   const executeToggleCollected = async () => {
     const nextCollected = !circle.collected;
-    const nextSpent =
-      nextCollected && circle.spent === 0 && circle.budget > 0 ? circle.budget : circle.spent;
     await db.circles.update(circle.id, {
       collected: nextCollected,
-      spent: nextSpent,
+      spent: nextCollected ? circle.budget : 0,
       updatedAt: Date.now(),
     });
     setConfirmingCollected(false);
-  };
-
-  const handleSaveSpent = async (rawValue: string) => {
-    setSpentDraft(rawValue);
-    const num = parseInt(rawValue.replace(/[^\d]/g, ''), 10);
-    await db.circles.update(circle.id, {
-      spent: Number.isNaN(num) ? 0 : num,
-      updatedAt: Date.now(),
-    });
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -199,12 +211,6 @@ export function OshinagakiViewer({
               {!isSingleDay && circle.day ? `${circle.day} ` : ''}
               {spaceLabel}
             </span>
-            {circle.assigneeType === 'errand' && (
-              <span className="flex shrink-0 items-center gap-0.5 rounded bg-violet-600 px-1.5 py-0.5 text-[10px] font-bold">
-                <ShoppingBag className="h-2.5 w-2.5" />
-                おつかい
-              </span>
-            )}
             <h2 className="truncate text-sm font-bold">{circle.name}</h2>
           </div>
         </div>
@@ -321,8 +327,8 @@ export function OshinagakiViewer({
 
       {/* Bottom quick control panel */}
       <div className="border-t border-slate-800 bg-slate-950/95 px-3 pt-2.5 pb-3 backdrop-blur safe-bottom">
-        {/* Memo / Links / Assignee row (collapsible) */}
-        {(circle.memo || circle.assigneeNote || circle.sourceUrl || circle.snsUrl) && (
+        {/* Memo / Links row (collapsible) */}
+        {(circle.memo || circle.sourceUrl || circle.snsUrl) && (
           <div className="mb-2">
             <button
               type="button"
@@ -333,11 +339,6 @@ export function OshinagakiViewer({
             </button>
             {showDetails && (
               <div className="space-y-1.5 rounded-lg bg-slate-900/90 p-2 text-xs text-slate-200">
-                {circle.assigneeNote && (
-                  <p className="font-semibold text-violet-300">
-                    担当メモ: {circle.assigneeNote}
-                  </p>
-                )}
                 {circle.memo && <p className="whitespace-pre-wrap leading-snug">{circle.memo}</p>}
                 {(circle.sourceUrl || circle.snsUrl) && (
                   <div className="flex flex-wrap gap-2 pt-0.5">
@@ -370,57 +371,41 @@ export function OshinagakiViewer({
           </div>
         )}
 
-        {/* Quick Collected + Spent input row */}
-        <div className="flex items-center gap-2">
+        {/* Quick Collected + Budget summary row */}
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setConfirmingCollected(true)}
-            className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-sm font-bold transition active:scale-95 ${
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-95 ${
               circle.collected
                 ? 'bg-emerald-500 text-white'
                 : 'bg-slate-800 text-slate-200 ring-1 ring-slate-700 hover:bg-slate-700'
             }`}
           >
             <Check className="h-4 w-4 stroke-[2.75]" />
-            <span>{circle.collected ? '回収済' : '未回収'}</span>
+            <span>{circle.collected ? '回収済み' : '未回収（タップで回収済みにする）'}</span>
           </button>
 
-          <div className="flex flex-1 items-center gap-1.5 rounded-xl bg-slate-900 px-2.5 py-1.5 ring-1 ring-slate-800">
-            <span className="shrink-0 text-[11px] text-slate-400">支払 ¥</span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={spentDraft}
-              onChange={(e) => handleSaveSpent(e.target.value)}
-              placeholder={circle.budget > 0 ? String(circle.budget) : '0'}
-              className="w-full min-w-0 bg-transparent text-sm font-bold text-white placeholder:text-slate-600 focus:outline-none"
-            />
-            {circle.budget > 0 && (
-              <button
-                type="button"
-                onClick={() => handleSaveSpent(String(circle.budget))}
-                className="shrink-0 rounded-md bg-slate-800 px-2 py-1 text-[10px] font-semibold text-sky-300 hover:bg-slate-700"
-              >
-                予算¥{circle.budget.toLocaleString()}
-              </button>
-            )}
-          </div>
+          {circle.budget > 0 && (
+            <div className="shrink-0 rounded-xl bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-200 ring-1 ring-slate-800">
+              予算 ¥{circle.budget.toLocaleString()}
+            </div>
+          )}
         </div>
       </div>
       {confirmingCollected && (
         <ConfirmDialog
           title={
             circle.collected
-              ? `「${circle.name}」を未回収に戻す？`
-              : `「${circle.name}」を回収済みにする？`
+              ? `「${circle.name}」を未回収に戻しますか？`
+              : `「${circle.name}」を回収済みにしますか？`
           }
           description={
             circle.collected
-              ? `${spaceLabel} の回収済チェックを解除するわよ。`
+              ? `${spaceLabel} の回収済みチェックを解除します。`
               : `${spaceLabel}${
-                  circle.spent === 0 && circle.budget > 0
-                    ? `\n支払済に予算（¥${circle.budget.toLocaleString()}）を自動入力するわよ。`
+                  circle.budget > 0
+                    ? `\n予算 ¥${circle.budget.toLocaleString()} を消化済みとして計上します。`
                     : ''
                 }`
           }

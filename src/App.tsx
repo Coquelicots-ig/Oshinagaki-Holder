@@ -6,17 +6,28 @@ import { DEFAULT_FILTER, type CircleRecord, type FilterState } from './types';
 import { compareByPriority, compareBySpace, formatSpaceLabel } from './utils/spaceSort';
 import { insertSampleData } from './utils/sampleData';
 import { HeaderBar } from './components/HeaderBar';
-import { FilterBar } from './components/FilterBar';
+import { FilterBar, type GridCols } from './components/FilterBar';
 import { CircleGrid } from './components/CircleGrid';
 import { OshinagakiViewer } from './components/OshinagakiViewer';
 import { CircleFormModal } from './components/CircleFormModal';
 import { EventModal } from './components/EventModal';
 import { DataModal, type DataModalTab } from './components/DataModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { MapViewerModal } from './components/MapViewerModal';
+import { ShareImportModal } from './components/ShareImportModal';
+import { GuideModal } from './components/GuideModal';
+import { consumePendingShare, type IncomingSharePayload } from './utils/shareTarget';
+import { requestPersistentStorage } from './utils/storagePersistence';
 
 const STORAGE_EVENT_KEY = 'comiket-oshinagaki:currentEventId';
 const STORAGE_LOCK_KEY = 'comiket-oshinagaki:isLocked';
+const STORAGE_GRID_COLS_KEY = 'comiket-oshinagaki:gridCols';
+
+function loadGridCols(): GridCols {
+  const raw = localStorage.getItem(STORAGE_GRID_COLS_KEY);
+  if (raw === '3') return 3;
+  if (raw === '4') return 4;
+  return 2;
+}
 
 export function App() {
   const [currentEventId, setCurrentEventId] = useState<string | null>(() =>
@@ -25,18 +36,20 @@ export function App() {
   const [isLocked, setIsLocked] = useState<boolean>(
     () => localStorage.getItem(STORAGE_LOCK_KEY) === 'true'
   );
+  const [gridCols, setGridCols] = useState<GridCols>(() => loadGridCols());
   const [filter, setFilter] = useState<FilterState>(DEFAULT_FILTER);
 
   const [viewerCircleId, setViewerCircleId] = useState<string | null>(null);
   const [editingCircle, setEditingCircle] = useState<CircleRecord | null | undefined>(undefined);
   const [confirmCollectedCircle, setConfirmCollectedCircle] = useState<CircleRecord | null>(null);
   const [showEventModal, setShowEventModal] = useState(false);
-  const [showMapModal, setShowMapModal] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
   const [dataModalTab, setDataModalTab] = useState<DataModalTab | null>(null);
+  const [incomingShare, setIncomingShare] = useState<IncomingSharePayload | null>(null);
 
   const events = useLiveQuery(() => db.events.orderBy('createdAt').reverse().toArray(), []) ?? [];
 
-  // Initialize default event on first load
+  // Initialize default event, request persistent storage, and consume incoming OS share
   useEffect(() => {
     let active = true;
     (async () => {
@@ -47,6 +60,11 @@ export function App() {
         localStorage.setItem(STORAGE_EVENT_KEY, def.id);
         return def.id;
       });
+      void requestPersistentStorage();
+      const shared = await consumePendingShare();
+      if (active && shared) {
+        setIncomingShare(shared);
+      }
     })();
     return () => {
       active = false;
@@ -77,13 +95,6 @@ export function App() {
       [currentEvent?.id]
     ) ?? [];
 
-  const mapsCount =
-    useLiveQuery(
-      async (): Promise<number> =>
-        currentEvent ? db.eventMaps.where('eventId').equals(currentEvent.id).count() : 0,
-      [currentEvent?.id]
-    ) ?? 0;
-
   const days = currentEvent?.days ?? ['1日目', '2日目', '3日目'];
   const isSingleDay = days.length <= 1;
 
@@ -106,7 +117,6 @@ export function App() {
       if (filter.collected === 'uncollected' && c.collected) return false;
       if (filter.collected === 'collected' && !c.collected) return false;
       if (filter.priority !== 'all' && c.priority !== filter.priority) return false;
-      if (filter.assignee !== 'all' && c.assigneeType !== filter.assignee) return false;
 
       if (filter.oshinagaki !== 'all') {
         const effectiveStatus = c.imageIds.length > 0 ? 'has_menu' : c.oshinagakiStatus;
@@ -150,14 +160,17 @@ export function App() {
 
   const executeToggleCollected = async (circle: CircleRecord) => {
     const nextCollected = !circle.collected;
-    const nextSpent =
-      nextCollected && circle.spent === 0 && circle.budget > 0 ? circle.budget : circle.spent;
     await db.circles.update(circle.id, {
       collected: nextCollected,
-      spent: nextSpent,
+      spent: nextCollected ? circle.budget : 0,
       updatedAt: Date.now(),
     });
     setConfirmCollectedCircle(null);
+  };
+
+  const handleChangeGridCols = (next: GridCols) => {
+    setGridCols(next);
+    localStorage.setItem(STORAGE_GRID_COLS_KEY, String(next));
   };
 
   const handleInsertSample = async () => {
@@ -178,12 +191,11 @@ export function App() {
       <HeaderBar
         currentEvent={currentEvent}
         circles={allCircles}
-        mapsCount={mapsCount}
         isLocked={isLocked}
         onToggleLock={handleToggleLock}
-        onOpenMaps={() => setShowMapModal(true)}
         onOpenEvents={() => setShowEventModal(true)}
-        onOpenData={() => setDataModalTab('url')}
+        onOpenData={() => setDataModalTab('csv')}
+        onOpenGuide={() => setShowGuideModal(true)}
         onAddCircle={() => setEditingCircle(null)}
       />
 
@@ -191,6 +203,8 @@ export function App() {
         filter={filter}
         days={days}
         areas={eventAreas}
+        gridCols={gridCols}
+        onChangeGridCols={handleChangeGridCols}
         onChange={setFilter}
         totalFiltered={filteredCircles.length}
       />
@@ -200,13 +214,14 @@ export function App() {
         totalInEvent={allCircles.length}
         isSingleDay={isSingleDay}
         isLocked={isLocked}
+        gridCols={gridCols}
         onOpenViewer={(circle) => setViewerCircleId(circle.id)}
         onOpenEdit={(circle) => {
           if (!isLocked) setEditingCircle(circle);
         }}
         onToggleCollected={(circle) => setConfirmCollectedCircle(circle)}
         onAddCircle={() => setEditingCircle(null)}
-        onOpenData={(tab = 'url') => setDataModalTab(tab)}
+        onOpenData={(tab = 'csv') => setDataModalTab(tab)}
         onInsertSample={() => void handleInsertSample()}
         onResetFilter={() => setFilter((prev) => ({ ...DEFAULT_FILTER, sort: prev.sort }))}
       />
@@ -263,29 +278,11 @@ export function App() {
         />
       )}
 
-      {/* Venue Map Viewer Modal */}
-      {showMapModal && currentEvent && (
-        <MapViewerModal
-          eventId={currentEvent.id}
-          eventName={currentEvent.name}
-          circles={allCircles}
-          isLocked={isLocked}
-          onOpenOshinagaki={(circleId) => {
-            setShowMapModal(false);
-            setViewerCircleId(circleId);
-          }}
-          onRequestToggleCollected={(circle) => setConfirmCollectedCircle(circle)}
-          onClose={() => setShowMapModal(false)}
-        />
-      )}
-
-      {/* URL Batch Import / CSV Import / Local Backup Modal */}
+      {/* CSV Import / Local Backup Modal */}
       {dataModalTab && currentEvent && (
         <DataModal
           eventId={currentEvent.id}
           eventName={currentEvent.name}
-          days={days}
-          areas={eventAreas}
           existingCircles={allCircles}
           initialTab={dataModalTab}
           onClose={() => setDataModalTab(null)}
@@ -294,20 +291,44 @@ export function App() {
           }}
         />
       )}
+      {/* Share Target Quick Import Modal */}
+      {incomingShare && currentEvent && (
+        <ShareImportModal
+          eventId={currentEvent.id}
+          eventName={currentEvent.name}
+          days={days}
+          areas={eventAreas}
+          existingCircles={allCircles}
+          payload={incomingShare}
+          onClose={() => setIncomingShare(null)}
+          onImported={() => {
+            setIncomingShare(null);
+          }}
+        />
+      )}
+
+      {/* Install / Share / Privacy Guide Modal */}
+      {showGuideModal && (
+        <GuideModal
+          onClose={() => setShowGuideModal(false)}
+          onOpenBackup={() => setDataModalTab('backup')}
+        />
+      )}
+
       {/* Collected status confirmation dialog */}
       {confirmCollectedCircle && (
         <ConfirmDialog
           title={
             confirmCollectedCircle.collected
-              ? `「${confirmCollectedCircle.name}」を未回収に戻す？`
-              : `「${confirmCollectedCircle.name}」を回収済みにする？`
+              ? `「${confirmCollectedCircle.name}」を未回収に戻しますか？`
+              : `「${confirmCollectedCircle.name}」を回収済みにしますか？`
           }
           description={
             confirmCollectedCircle.collected
-              ? `${formatSpaceLabel(confirmCollectedCircle)} の回収済チェックを解除するわよ。`
+              ? `${formatSpaceLabel(confirmCollectedCircle)} の回収済みチェックを解除します。`
               : `${formatSpaceLabel(confirmCollectedCircle)}${
-                  confirmCollectedCircle.spent === 0 && confirmCollectedCircle.budget > 0
-                    ? `\n支払済に予算（¥${confirmCollectedCircle.budget.toLocaleString()}）を自動入力するわよ。`
+                  confirmCollectedCircle.budget > 0
+                    ? `\n予算 ¥${confirmCollectedCircle.budget.toLocaleString()} を消化済みとして計上します。`
                     : ''
                 }`
           }

@@ -1,4 +1,4 @@
-import { Check, Clock, ExternalLink, Images, ShoppingBag } from 'lucide-react';
+import { Check, Clock, ExternalLink, Images } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import type { CircleRecord } from '../types';
@@ -88,12 +88,6 @@ export function CircleCard({
             {!isSingleDay && circle.day ? `${circle.day.replace('日目', '日')} ` : ''}
             {spaceLabel}
           </span>
-          {circle.assigneeType === 'errand' && (
-            <span className="flex items-center gap-0.5 rounded-md bg-violet-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
-              <ShoppingBag className="h-2.5 w-2.5" />
-              おつかい
-            </span>
-          )}
         </div>
 
         {/* Top-right: Collected quick toggle & multi-image count */}
@@ -127,11 +121,9 @@ export function CircleCard({
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-bold leading-snug">{circle.name}</p>
               <p className="mt-0.5 truncate text-[10px] text-slate-200">
-                {circle.spent > 0
-                  ? `支払 ¥${circle.spent.toLocaleString()}`
-                  : circle.budget > 0
-                    ? `予算 ¥${circle.budget.toLocaleString()}`
-                    : circle.author || '金額未設定'}
+                {circle.budget > 0
+                  ? `予算 ¥${circle.budget.toLocaleString()}`
+                  : circle.author || '予算未設定'}
               </p>
             </div>
             {directXUrl && (
@@ -201,12 +193,6 @@ export function CircleCard({
               {isWaiting && <Clock className="h-2.5 w-2.5" />}
               {isWaiting ? 'お品書き待ち' : '出さない'}
             </span>
-            {circle.assigneeType === 'errand' && (
-              <span className="inline-flex items-center gap-0.5 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800">
-                <ShoppingBag className="h-2.5 w-2.5" />
-                おつかい
-              </span>
-            )}
           </div>
         </div>
 
@@ -245,11 +231,7 @@ export function CircleCard({
       {/* Footer: Budget + Direct X link only */}
       <div className="flex items-center justify-between gap-1 border-t border-slate-200/70 pt-1.5 text-[11px]">
         <span className="truncate font-semibold text-slate-700">
-          {circle.spent > 0
-            ? `支払 ¥${circle.spent.toLocaleString()}`
-            : circle.budget > 0
-              ? `予算 ¥${circle.budget.toLocaleString()}`
-              : '金額未設定'}
+          {circle.budget > 0 ? `予算 ¥${circle.budget.toLocaleString()}` : '予算未設定'}
         </span>
         {directXUrl && (
           <a

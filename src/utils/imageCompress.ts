@@ -87,14 +87,3 @@ export async function compressOshinagakiImage(file: Blob): Promise<CompressedIma
     height: full.height,
   };
 }
-
-/**
- * Compresses a venue map image keeping high resolution (max 4096px)
- * so tiny booth numbers remain crisp when zoomed in.
- */
-export async function compressMapImage(
-  file: Blob
-): Promise<{ blob: Blob; mimeType: string; width: number; height: number }> {
-  const img = await loadImageElement(file);
-  return renderResizedBlob(img, 4096, 0.88, 'image/webp');
-}

@@ -1,33 +1,34 @@
-import { ChevronDown, Database, Lock, Map as MapIcon, Plus, Unlock } from 'lucide-react';
+import { ChevronDown, Database, HelpCircle, Lock, Plus, Unlock } from 'lucide-react';
 import type { CircleRecord, EventRecord } from '../types';
 
 interface HeaderBarProps {
   currentEvent: EventRecord | null;
   circles: CircleRecord[];
-  mapsCount: number;
   isLocked: boolean;
   onToggleLock: () => void;
-  onOpenMaps: () => void;
   onOpenEvents: () => void;
   onOpenData: () => void;
+  onOpenGuide: () => void;
   onAddCircle: () => void;
 }
 
 export function HeaderBar({
   currentEvent,
   circles,
-  mapsCount,
   isLocked,
   onToggleLock,
-  onOpenMaps,
   onOpenEvents,
   onOpenData,
+  onOpenGuide,
   onAddCircle,
 }: HeaderBarProps) {
   const totalCount = circles.length;
   const collectedCount = circles.filter((c) => c.collected).length;
   const totalBudget = circles.reduce((sum, c) => sum + (c.budget || 0), 0);
-  const totalSpent = circles.reduce((sum, c) => sum + (c.spent || 0), 0);
+  const collectedBudget = circles.reduce(
+    (sum, c) => sum + (c.collected ? c.budget || 0 : 0),
+    0
+  );
   const waitingCount = circles.filter(
     (c) => c.imageIds.length === 0 && c.oshinagakiStatus === 'waiting'
   ).length;
@@ -50,18 +51,6 @@ export function HeaderBar({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={onOpenMaps}
-              aria-label="会場マップを開く"
-              className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-sky-300 transition active:scale-95 hover:bg-slate-700"
-              title="会場マップを開く"
-            >
-              <MapIcon className="h-4 w-4" />
-              {mapsCount > 0 && (
-                <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-sky-400" />
-              )}
-            </button>
-            <button
-              type="button"
               onClick={onToggleLock}
               aria-label={isLocked ? '編集ロックを解除' : '編集ロックをかける'}
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition active:scale-95 ${
@@ -75,12 +64,21 @@ export function HeaderBar({
             </button>
             <button
               type="button"
+              onClick={onOpenGuide}
+              aria-label="使い方・プライバシー"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300 transition active:scale-95 hover:bg-slate-700"
+              title="使い方・共有連携・プライバシー"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
               onClick={onOpenData}
               className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition active:scale-95 hover:bg-slate-700"
-              title="URL一括・CSV取り込み・バックアップ"
+              title="CSV取り込み・バックアップ"
             >
               <Database className="h-3.5 w-3.5" />
-              <span>一括/保存</span>
+              <span>取込/保存</span>
             </button>
             {!isLocked && (
               <button
@@ -114,16 +112,18 @@ export function HeaderBar({
               ¥{totalBudget.toLocaleString()}
             </strong>
           </span>
-          <span>
-            支払済{' '}
-            <strong className="font-semibold text-sky-300">
-              ¥{totalSpent.toLocaleString()}
-            </strong>
-          </span>
           {totalBudget > 0 && (
-            <span className="text-slate-400">
-              (残 ¥{Math.max(0, totalBudget - totalSpent).toLocaleString()})
-            </span>
+            <>
+              <span>
+                消化{' '}
+                <strong className="font-semibold text-sky-300">
+                  ¥{collectedBudget.toLocaleString()}
+                </strong>
+              </span>
+              <span className="text-slate-400">
+                (残 ¥{Math.max(0, totalBudget - collectedBudget).toLocaleString()})
+              </span>
+            </>
           )}
         </div>
       </div>

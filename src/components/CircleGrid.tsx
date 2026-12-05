@@ -1,13 +1,15 @@
-import { FileSpreadsheet, Link2, Plus, Sparkles } from 'lucide-react';
+import { FileSpreadsheet, Plus, Sparkles } from 'lucide-react';
 import type { CircleRecord } from '../types';
 import { CircleCard } from './CircleCard';
 import type { DataModalTab } from './DataModal';
+import type { GridCols } from './FilterBar';
 
 interface CircleGridProps {
   circles: CircleRecord[];
   totalInEvent: number;
   isSingleDay: boolean;
   isLocked: boolean;
+  gridCols: GridCols;
   onOpenViewer: (circle: CircleRecord) => void;
   onOpenEdit: (circle: CircleRecord) => void;
   onToggleCollected: (circle: CircleRecord) => void;
@@ -17,11 +19,18 @@ interface CircleGridProps {
   onResetFilter: () => void;
 }
 
+const GRID_CLASS_MAP: Record<GridCols, string> = {
+  2: 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5',
+  3: 'grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6',
+  4: 'grid grid-cols-4 gap-1 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8',
+};
+
 export function CircleGrid({
   circles,
   totalInEvent,
   isSingleDay,
   isLocked,
+  gridCols,
   onOpenViewer,
   onOpenEdit,
   onToggleCollected,
@@ -34,9 +43,9 @@ export function CircleGrid({
     return (
       <div className="mx-auto max-w-md px-4 py-14 text-center">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h2 className="text-base font-bold text-slate-900">まだサークルが登録されていないわ</h2>
+          <h2 className="text-base font-bold text-slate-900">まだサークルが登録されていません</h2>
           <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-            お品書き画像があるサークルはサムネで、まだのサークルは文字カードで一覧に並ぶわよ。
+            お品書き画像があるサークルはサムネイルで、未登録のサークルは文字カードで一覧に並びます。
           </p>
           <div className="mt-5 flex flex-col gap-2">
             <button
@@ -46,14 +55,6 @@ export function CircleGrid({
             >
               <Plus className="h-4 w-4" />
               サークルを手動追加
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenData('url')}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-sm font-bold text-indigo-700 transition active:scale-[0.98] hover:bg-indigo-100/70"
-            >
-              <Link2 className="h-4 w-4" />
-              XのURLリストから一括登録
             </button>
             <button
               type="button"
@@ -80,7 +81,7 @@ export function CircleGrid({
   if (circles.length === 0) {
     return (
       <div className="mx-auto max-w-md px-4 py-14 text-center">
-        <p className="text-sm font-medium text-slate-600">条件に合うサークルが見つからないわ</p>
+        <p className="text-sm font-medium text-slate-600">条件に合うサークルが見つかりません</p>
         <button
           type="button"
           onClick={onResetFilter}
@@ -94,7 +95,7 @@ export function CircleGrid({
 
   return (
     <main className="mx-auto max-w-6xl px-2.5 pt-2.5 pb-24">
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+      <div className={GRID_CLASS_MAP[gridCols]}>
         {circles.map((circle) => (
           <CircleCard
             key={circle.id}

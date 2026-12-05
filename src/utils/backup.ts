@@ -97,12 +97,12 @@ export async function restoreBackupZip(
   const zip = await JSZip.loadAsync(file);
   const manifestFile = zip.file('manifest.json');
   if (!manifestFile) {
-    throw new Error('バックアップファイルに manifest.json が見つからないわ');
+    throw new Error('バックアップファイルに manifest.json が見つかりません。');
   }
 
   const manifest: BackupManifest = JSON.parse(await manifestFile.async('string'));
   if (manifest.version !== 1 && manifest.version !== 2) {
-    throw new Error('対応していないバックアップ形式よ');
+    throw new Error('対応していないバックアップ形式です。');
   }
 
   const restoredImages: OshinagakiImage[] = [];

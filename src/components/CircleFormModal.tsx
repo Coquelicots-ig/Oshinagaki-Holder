@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { createId, db, deleteCircleWithImages } from '../db';
 import type {
-  AssigneeType,
   CircleRecord,
   OshinagakiImage,
   OshinagakiStatus,
@@ -109,12 +108,7 @@ export function CircleFormModal({
   );
   const [priority, setPriority] = useState<Priority>(initialCircle?.priority ?? 'medium');
   const [collected, setCollected] = useState(initialCircle?.collected ?? false);
-  const [assigneeType, setAssigneeType] = useState<AssigneeType>(
-    initialCircle?.assigneeType ?? 'self'
-  );
-  const [assigneeNote, setAssigneeNote] = useState(initialCircle?.assigneeNote ?? '');
   const [budget, setBudget] = useState(initialCircle?.budget ? String(initialCircle.budget) : '');
-  const [spent, setSpent] = useState(initialCircle?.spent ? String(initialCircle.spent) : '');
   const [sourceUrl, setSourceUrl] = useState(initialCircle?.sourceUrl ?? '');
   const [snsUrl, setSnsUrl] = useState(initialCircle?.snsUrl ?? '');
   const [memo, setMemo] = useState(initialCircle?.memo ?? '');
@@ -229,6 +223,7 @@ export function CircleFormModal({
             ? 'waiting'
             : oshinagakiStatus;
 
+      const parsedBudget = parseInt(budget.replace(/[^\d]/g, ''), 10) || 0;
       const record: CircleRecord = {
         id: circleId,
         eventId,
@@ -241,10 +236,10 @@ export function CircleFormModal({
         oshinagakiStatus: finalStatus,
         priority,
         collected,
-        assigneeType,
-        assigneeNote: assigneeNote.trim(),
-        budget: parseInt(budget.replace(/[^\d]/g, ''), 10) || 0,
-        spent: parseInt(spent.replace(/[^\d]/g, ''), 10) || 0,
+        assigneeType: initialCircle?.assigneeType ?? 'self',
+        assigneeNote: initialCircle?.assigneeNote ?? '',
+        budget: parsedBudget,
+        spent: collected ? parsedBudget : 0,
         memo: memo.trim(),
         sourceUrl: sourceUrl.trim(),
         snsUrl: snsUrl.trim(),
@@ -504,7 +499,7 @@ export function CircleFormModal({
             </div>
           </div>
 
-          {/* Priority & Assignee */}
+          {/* Priority & Budget */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">優先度</label>
@@ -533,53 +528,7 @@ export function CircleFormModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">区分</label>
-              <div className="grid grid-cols-2 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setAssigneeType('self')}
-                  className={`rounded-lg py-1.5 text-xs font-bold ${
-                    assigneeType === 'self'
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  自分用
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAssigneeType('errand')}
-                  className={`rounded-lg py-1.5 text-xs font-bold ${
-                    assigneeType === 'errand'
-                      ? 'bg-violet-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  おつかい
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {assigneeType === 'errand' && (
-            <div>
-              <label className="mb-1 block text-xs font-bold text-violet-800">
-                おつかい・担当メモ
-              </label>
-              <input
-                type="text"
-                value={assigneeNote}
-                onChange={(e) => setAssigneeNote(e.target.value)}
-                placeholder="例: 友人A分（新刊1冊＋アクスタ）"
-                className="w-full rounded-lg border border-violet-300 bg-violet-50/40 px-3 py-2 text-sm focus:border-violet-500 focus:outline-none"
-              />
-            </div>
-          )}
-
-          {/* Budget, Spent, Collected */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">合計予算 (円)</label>
+              <label className="mb-1 block text-xs font-bold text-slate-700">予算 (円)</label>
               <input
                 type="number"
                 inputMode="numeric"
@@ -587,19 +536,7 @@ export function CircleFormModal({
                 value={budget}
                 onChange={(e) => setBudget(e.target.value)}
                 placeholder="0"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">購入済金額 (円)</label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={spent}
-                onChange={(e) => setSpent(e.target.value)}
-                placeholder="0"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
           </div>
@@ -692,7 +629,7 @@ export function CircleFormModal({
                 </button>
               ) : (
                 <div className="flex items-center justify-between rounded-lg bg-rose-50 px-3 py-2">
-                  <span className="text-xs font-bold text-rose-800">本当に削除していいの？</span>
+                  <span className="text-xs font-bold text-rose-800">このサークルを削除しますか？</span>
                   <div className="flex gap-2">
                     <button
                       type="button"

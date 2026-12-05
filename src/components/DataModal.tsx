@@ -3,13 +3,20 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
-  Link2,
+  ShieldCheck,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { clearEventCircles, db, getEventStorageStats } from '../db';
 import type { CircleRecord } from '../types';
+import {
+  getLastBackupAt,
+  getPersistenceStatus,
+  recordBackupNow,
+  requestPersistentStorage,
+  type PersistenceStatus,
+} from '../utils/storagePersistence';
 import {
   buildCircleRecordsFromCsv,
   buildCsvMergePlan,
@@ -18,16 +25,13 @@ import {
   type ParsedCsvCircle,
 } from '../utils/csvImport';
 import { exportBackupZip, restoreBackupZip } from '../utils/backup';
-import { UrlBatchImportSection } from './UrlBatchImportSection';
 import { ConfirmDialog } from './ConfirmDialog';
 
-export type DataModalTab = 'url' | 'csv' | 'backup';
+export type DataModalTab = 'csv' | 'backup';
 
 interface DataModalProps {
   eventId: string;
   eventName: string;
-  days: string[];
-  areas: string[];
   existingCircles: CircleRecord[];
   initialTab?: DataModalTab;
   onClose: () => void;
@@ -37,10 +41,8 @@ interface DataModalProps {
 export function DataModal({
   eventId,
   eventName,
-  days,
-  areas,
   existingCircles,
-  initialTab = 'url',
+  initialTab = 'csv',
   onClose,
   onRestored,
 }: DataModalProps) {
@@ -60,10 +62,16 @@ export function DataModal({
     mapsCount: number;
     totalBytes: number;
   } | null>(null);
+  const [persistStatus, setPersistStatus] = useState<PersistenceStatus>('unsupported');
+  const [lastBackupAt, setLastBackupAt] = useState<number | null>(() => getLastBackupAt());
 
   const refreshStats = async () => {
-    const stats = await getEventStorageStats(eventId);
+    const [stats, pStatus] = await Promise.all([
+      getEventStorageStats(eventId),
+      getPersistenceStatus(),
+    ]);
     setStorageStats(stats);
+    setPersistStatus(pStatus);
   };
 
   useEffect(() => {
@@ -87,12 +95,12 @@ export function DataModal({
     try {
       const res = await clearEventCircles(eventId);
       setStatusMessage(
-        `「${eventName}」のデータ（サークル${res.deletedCircles}件・画像${res.deletedImages}枚・マップ${res.deletedMaps}枚）を全削除したわよ。`
+        `「${eventName}」のデータ（サークル${res.deletedCircles}件・画像${res.deletedImages}枚）を削除しました。`
       );
       await refreshStats();
       onRestored();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'データ削除に失敗したわ');
+      setErrorMessage(err instanceof Error ? err.message : 'データの削除に失敗しました。');
     } finally {
       setBusy(false);
     }
@@ -104,7 +112,7 @@ export function DataModal({
     try {
       if (file.size === 0) {
         setErrorMessage(
-          'ファイルの中身が空だったわ（Google Driveから直接読めない場合は、一度端末にダウンロードしてから選んでみて）。'
+          'ファイルの中身が空でした（Google Driveから直接読めない場合は、一度端末にダウンロードしてから選択してください）。'
         );
         return;
       }
@@ -112,13 +120,13 @@ export function DataModal({
       const text = decodeCsvBuffer(buf);
       const parsed = parseCirclesFromCsv(text);
       if (parsed.circles.length === 0) {
-        setErrorMessage('取り込めるサークル行が見つからなかったわ。CSVの形式を確認して。');
+        setErrorMessage('取り込めるサークル行が見つかりませんでした。CSVの形式を確認してください。');
         setCsvPreview(null);
         return;
       }
       setCsvPreview(parsed);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'CSVの読み込みに失敗したわ');
+      setErrorMessage(err instanceof Error ? err.message : 'CSVの読み込みに失敗しました。');
     }
   };
 
@@ -141,16 +149,16 @@ export function DataModal({
           }
         });
         setStatusMessage(
-          `「${eventName}」に反映したわよ（新規 ${csvMergePlan.toInsert.length}件・上書き更新 ${csvMergePlan.toUpdate.length}件）`
+          `「${eventName}」に反映しました（新規 ${csvMergePlan.toInsert.length}件・上書き更新 ${csvMergePlan.toUpdate.length}件）`
         );
       } else {
         const records = buildCircleRecordsFromCsv(csvPreview.circles, eventId);
         await db.circles.bulkAdd(records);
-        setStatusMessage(`${records.length}件のサークルを「${eventName}」に追加したわよ！`);
+        setStatusMessage(`${records.length}件のサークルを「${eventName}」に追加しました。`);
       }
       setCsvPreview(null);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : '取り込みに失敗したわ');
+      setErrorMessage(err instanceof Error ? err.message : '取り込みに失敗しました。');
     } finally {
       setBusy(false);
     }
@@ -170,9 +178,10 @@ export function DataModal({
       a.download = `oshinagaki-backup-${stamp}.zip`;
       a.click();
       URL.revokeObjectURL(url);
-      setStatusMessage('画像込みのZIPバックアップを書き出したわ。');
+      setLastBackupAt(recordBackupNow());
+      setStatusMessage('画像込みのZIPバックアップを書き出しました。');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'バックアップ作成に失敗したわ');
+      setErrorMessage(err instanceof Error ? err.message : 'バックアップの作成に失敗しました。');
     } finally {
       setBusy(false);
     }
@@ -186,17 +195,17 @@ export function DataModal({
     try {
       if (file.size === 0) {
         setErrorMessage(
-          'ZIPの中身が空だったわ（Google Driveから直接読めない場合は、一度端末にダウンロードしてから選んでみて）。'
+          'ZIPファイルが空でした（Google Driveから直接読めない場合は、一度端末にダウンロードしてから選択してください）。'
         );
         return;
       }
       const res = await restoreBackupZip(file, mode);
       setStatusMessage(
-        `復元完了よ（イベント${res.eventsCount}件・サークル${res.circlesCount}件・画像${res.imagesCount}枚・マップ${res.mapsCount}枚）`
+        `復元が完了しました（イベント${res.eventsCount}件・サークル${res.circlesCount}件・画像${res.imagesCount}枚）`
       );
       onRestored();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : '復元に失敗したわ');
+      setErrorMessage(err instanceof Error ? err.message : '復元に失敗しました。');
     } finally {
       setBusy(false);
     }
@@ -216,11 +225,10 @@ export function DataModal({
           </button>
         </div>
 
-        {/* 3-tab switcher */}
-        <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50 px-3 pt-2">
+        {/* 2-tab switcher */}
+        <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50 px-3 pt-2">
           {(
             [
-              ['url', 'URL一括', Link2],
               ['csv', 'CSV取込', FileSpreadsheet],
               ['backup', '保存/削除', Download],
             ] as const
@@ -257,19 +265,7 @@ export function DataModal({
             </div>
           )}
 
-          {/* Tab 1: URL Batch Import */}
-          {activeTab === 'url' && (
-            <UrlBatchImportSection
-              eventId={eventId}
-              eventName={eventName}
-              days={days}
-              areas={areas}
-              existingCircles={existingCircles}
-              onCompleted={(msg) => setStatusMessage(msg)}
-            />
-          )}
-
-          {/* Tab 2: CSV Import */}
+          {/* Tab 1: CSV Import */}
           {activeTab === 'csv' && (
             <section className="rounded-xl border border-slate-200 p-3.5">
               <div className="flex items-center gap-2">
@@ -279,7 +275,7 @@ export function DataModal({
                 </h3>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                コミケWebカタログCSV（Shift-JIS / UTF-8）と汎用CSVの両対応よ。Google Drive上の同じCSVを何度読み直しても、既存の画像・回収済・支払額を残したまま重複マージできるわ。
+                コミケWebカタログCSV（Shift-JIS / UTF-8）と汎用CSVの両対応です。同じCSVを再読み込みしても、既存の画像・回収済チェックを残したまま重複マージできます。
               </p>
 
               <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-indigo-300 bg-indigo-50/50 py-3 text-xs font-bold text-indigo-700 transition hover:bg-indigo-50">
@@ -300,7 +296,7 @@ export function DataModal({
                 <div className="mt-3 rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
                   <p className="text-xs font-bold text-slate-800">
                     {csvPreview.format === 'webcatalog' ? 'Webカタログ形式' : '汎用CSV形式'}：
-                    {csvPreview.circles.length}件を検出したわ
+                    {csvPreview.circles.length}件を検出しました
                   </p>
 
                   {csvMergePlan && (
@@ -377,8 +373,50 @@ export function DataModal({
                   <h3 className="text-sm font-bold text-slate-900">個人バックアップ（画像込みZIP）</h3>
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  端末内の全イベント・サークル・お品書き画像を1つのZIPに書き出すわ。ブラウザのキャッシュ削除対策や、PC⇔スマホ移行に使いなさいよ。
+                  端末内の全イベント・サークル・お品書き画像を1つのZIPに書き出します。ブラウザのキャッシュ削除対策や、PC⇔スマホ間の移行にご利用ください。
                 </p>
+
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600 ring-1 ring-slate-200/80">
+                  <div className="flex items-center gap-1.5">
+                    <ShieldCheck
+                      className={`h-3.5 w-3.5 ${
+                        persistStatus === 'persisted' ? 'text-emerald-600' : 'text-amber-500'
+                      }`}
+                    />
+                    <span>
+                      端末保護:{' '}
+                      <strong className="text-slate-800">
+                        {persistStatus === 'persisted'
+                          ? '永続化済み'
+                          : persistStatus === 'not-persisted'
+                            ? '通常（自動削除リスクあり）'
+                            : 'ブラウザ標準'}
+                      </strong>
+                    </span>
+                    {persistStatus === 'not-persisted' && (
+                      <button
+                        type="button"
+                        onClick={() => void requestPersistentStorage().then(setPersistStatus)}
+                        className="ml-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-300"
+                      >
+                        保護を要求
+                      </button>
+                    )}
+                  </div>
+                  <span>
+                    最終ZIP保存:{' '}
+                    <strong className="text-slate-800">
+                      {lastBackupAt
+                        ? new Date(lastBackupAt).toLocaleString('ja-JP', {
+                            month: 'numeric',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '未実施'}
+                    </strong>
+                  </span>
+                </div>
 
                 <div className="mt-3 flex flex-col gap-2">
                   <button
@@ -431,7 +469,7 @@ export function DataModal({
                   </h3>
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  イベント終了後、端末の容量を空けるために「{eventName}」のサークルとお品書き画像をまとめて消せるわよ（残したい場合は先に上のZIPバックアップを取っておきなさい）。
+                  イベント終了後、端末の容量を空けるために「{eventName}」のサークルとお品書き画像をまとめて削除できます（残したい場合は先に上のZIPバックアップを保存してください）。
                 </p>
 
                 {storageStats && (
@@ -442,11 +480,6 @@ export function DataModal({
                     <span>
                       画像 <strong>{storageStats.imagesCount}枚</strong>
                     </span>
-                    {storageStats.mapsCount > 0 && (
-                      <span>
-                        マップ <strong>{storageStats.mapsCount}枚</strong>
-                      </span>
-                    )}
                     <span>
                       使用容量 <strong>約 {formatBytes(storageStats.totalBytes)}</strong>
                     </span>
@@ -476,11 +509,11 @@ export function DataModal({
 
       {confirmClearEvent && (
         <ConfirmDialog
-          title={`「${eventName}」のデータを全削除する？`}
+          title={`「${eventName}」のデータを全削除しますか？`}
           description={
             storageStats
-              ? `サークル ${storageStats.circlesCount}件・画像 ${storageStats.imagesCount}枚（約 ${formatBytes(storageStats.totalBytes)}）を端末から完全に削除するわよ。\nこの操作は元に戻せないから気をつけなさい。`
-              : `「${eventName}」のサークルと画像をすべて削除するわよ。この操作は元に戻せないわ。`
+              ? `サークル ${storageStats.circlesCount}件・画像 ${storageStats.imagesCount}枚（約 ${formatBytes(storageStats.totalBytes)}）を端末から完全に削除します。\nこの操作は元に戻せません。`
+              : `「${eventName}」のサークルと画像をすべて削除します。この操作は元に戻せません。`
           }
           confirmLabel="全削除する"
           confirmTone="rose"

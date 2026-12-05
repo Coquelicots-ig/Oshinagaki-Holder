@@ -1,23 +1,39 @@
-import { ArrowUpDown, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowUpDown, LayoutGrid, RotateCcw, Search, X } from 'lucide-react';
 import { DEFAULT_FILTER, type FilterState, type SortMode } from '../types';
+
+export type GridCols = 2 | 3 | 4;
 
 interface FilterBarProps {
   filter: FilterState;
   days: string[];
   areas: string[];
+  gridCols: GridCols;
+  onChangeGridCols: (next: GridCols) => void;
   onChange: (next: FilterState) => void;
   totalFiltered: number;
 }
 
-export function FilterBar({ filter, days, areas, onChange, totalFiltered }: FilterBarProps) {
+export function FilterBar({
+  filter,
+  days,
+  areas,
+  gridCols,
+  onChangeGridCols,
+  onChange,
+  totalFiltered,
+}: FilterBarProps) {
   const isFiltered =
     filter.day !== 'all' ||
     filter.area !== 'all' ||
     filter.oshinagaki !== 'all' ||
     filter.collected !== 'all' ||
     filter.priority !== 'all' ||
-    filter.assignee !== 'all' ||
     filter.query.trim() !== '';
+
+  const cycleGridCols = () => {
+    const next: GridCols = gridCols === 2 ? 3 : gridCols === 3 ? 4 : 2;
+    onChangeGridCols(next);
+  };
 
   const chipClass = (active: boolean, activeColor = 'bg-slate-900 text-white border-slate-900') =>
     `shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition active:scale-95 ${
@@ -65,6 +81,17 @@ export function FilterBar({ filter, days, areas, onChange, totalFiltered }: Filt
               <option value="name">名前順</option>
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={cycleGridCols}
+            aria-label={`グリッド列数を切り替え（現在${gridCols}列）`}
+            title={`表示列数を切り替え（現在${gridCols}列）`}
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 transition active:scale-95 hover:bg-slate-100"
+          >
+            <LayoutGrid className="h-3.5 w-3.5 text-slate-500" />
+            <span>{gridCols}列</span>
+          </button>
         </div>
 
         {/* Row 2: Quick filter chips (scrollable) */}
@@ -187,23 +214,6 @@ export function FilterBar({ filter, days, areas, onChange, totalFiltered }: Filt
             )}
           >
             優先:高
-          </button>
-
-          {/* Assignee errand */}
-          <button
-            type="button"
-            onClick={() =>
-              onChange({
-                ...filter,
-                assignee: filter.assignee === 'errand' ? 'all' : 'errand',
-              })
-            }
-            className={chipClass(
-              filter.assignee === 'errand',
-              'bg-violet-600 text-white border-violet-600'
-            )}
-          >
-            おつかい
           </button>
 
           {isFiltered && (
