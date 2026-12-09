@@ -119,7 +119,8 @@ export function App() {
       if (filter.priority !== 'all' && c.priority !== filter.priority) return false;
 
       if (filter.oshinagaki !== 'all') {
-        const effectiveStatus = c.imageIds.length > 0 ? 'has_menu' : c.oshinagakiStatus;
+        const effectiveStatus =
+          c.oshinagakiStatus ?? (c.imageIds.length > 0 ? 'has_menu' : 'waiting');
         if (effectiveStatus !== filter.oshinagaki) return false;
       }
 

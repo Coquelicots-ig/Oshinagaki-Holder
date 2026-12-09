@@ -157,8 +157,12 @@ export function CircleFormModal({
           height: compressed.height,
         });
       }
-      setImages((prev) => [...prev, ...added]);
-      setOshinagakiStatus('has_menu');
+      setImages((prev) => {
+        if (prev.length === 0 && oshinagakiStatus === 'none') {
+          setOshinagakiStatus('has_menu');
+        }
+        return [...prev, ...added];
+      });
     } finally {
       setCompressing(false);
     }
@@ -217,11 +221,9 @@ export function CircleFormModal({
       const now = Date.now();
       const circleId = initialCircle?.id ?? createId();
       const finalStatus: OshinagakiStatus =
-        images.length > 0
-          ? 'has_menu'
-          : oshinagakiStatus === 'has_menu'
-            ? 'waiting'
-            : oshinagakiStatus;
+        images.length === 0 && oshinagakiStatus === 'has_menu'
+          ? 'waiting'
+          : oshinagakiStatus;
 
       const parsedBudget = parseInt(budget.replace(/[^\d]/g, ''), 10) || 0;
       const record: CircleRecord = {
@@ -353,16 +355,29 @@ export function CircleFormModal({
               ))}
             </div>
 
-            {images.length === 0 && (
-              <div className="mt-2 flex items-center gap-2">
-                <span className="text-[11px] font-semibold text-slate-600">画像なし状態:</span>
+            <div className="mt-2.5 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-600">ステータス:</span>
+                {images.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOshinagakiStatus('has_menu')}
+                    className={`rounded-md px-2.5 py-1 text-xs font-bold transition ${
+                      oshinagakiStatus === 'has_menu'
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    お品書きあり
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setOshinagakiStatus('waiting')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold transition ${
                     oshinagakiStatus === 'waiting'
                       ? 'bg-amber-500 text-white'
-                      : 'bg-white text-slate-600 ring-1 ring-slate-200'
+                      : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
                   }`}
                 >
                   お品書き待ち
@@ -370,16 +385,21 @@ export function CircleFormModal({
                 <button
                   type="button"
                   onClick={() => setOshinagakiStatus('none')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold transition ${
                     oshinagakiStatus === 'none'
                       ? 'bg-slate-700 text-white'
-                      : 'bg-white text-slate-600 ring-1 ring-slate-200'
+                      : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
                   }`}
                 >
                   出さない
                 </button>
               </div>
-            )}
+              {images.length > 0 && (
+                <p className="text-[10px] text-slate-500">
+                  参加表明・スペース告知の画像を入れて「お品書き待ち」のまま登録できます。
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Circle Name & Author */}

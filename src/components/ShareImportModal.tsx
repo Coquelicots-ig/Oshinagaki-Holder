@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Link2, Plus, Search, Share2, Trash2, UserPlus, X } from 'lucide-react';
 import { createId, db } from '../db';
-import type { CircleRecord, OshinagakiImage, Priority } from '../types';
+import type { CircleRecord, OshinagakiImage, OshinagakiStatus, Priority } from '../types';
 import { compressOshinagakiImage } from '../utils/imageCompress';
 import { formatSpaceLabel } from '../utils/spaceSort';
 import { extractSpaceHints, extractUrlsFromInput, suggestMatchingCircle } from '../utils/urlImport';
@@ -92,6 +92,9 @@ export function ShareImportModal({
   const [block, setBlock] = useState(hint.block ?? '');
   const [space, setSpace] = useState(hint.space ?? '');
   const [priority, setPriority] = useState<Priority>('medium');
+  const [oshinagakiStatus, setOshinagakiStatus] = useState<OshinagakiStatus>(
+    payload.files.length > 0 ? 'has_menu' : 'waiting'
+  );
   const [sourceUrl, setSourceUrl] = useState(primaryUrl);
   const [snsUrl, setSnsUrl] = useState(screenName ? `https://x.com/${screenName}` : '');
   const [memo, setMemo] = useState(() => {
@@ -189,7 +192,7 @@ export function ShareImportModal({
           area: areas.length === 0 ? '' : area,
           block: block.trim(),
           space: space.trim(),
-          oshinagakiStatus: imageIds.length > 0 ? 'has_menu' : 'waiting',
+          oshinagakiStatus: imageIds.length > 0 ? oshinagakiStatus : 'waiting',
           priority,
           collected: false,
           assigneeType: 'self',
@@ -225,7 +228,8 @@ export function ShareImportModal({
 
       await db.circles.update(target.id, {
         imageIds: mergedImageIds,
-        oshinagakiStatus: mergedImageIds.length > 0 ? 'has_menu' : target.oshinagakiStatus,
+        oshinagakiStatus:
+          newImageIds.length > 0 ? oshinagakiStatus : target.oshinagakiStatus,
         sourceUrl: target.sourceUrl || sourceUrl.trim(),
         snsUrl: target.snsUrl || snsUrl.trim(),
         memo: nextMemo,
@@ -329,27 +333,53 @@ export function ShareImportModal({
             </div>
 
             {files.length > 0 ? (
-              <div className="grid grid-cols-3 gap-2">
-                {files.map((item) => (
-                  <div
-                    key={item.id}
-                    className="group relative aspect-[3/4] overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
-                  >
-                    <img
-                      src={item.previewUrl}
-                      alt="共有画像"
-                      className="h-full w-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveFile(item.id)}
-                      aria-label="画像を除外"
-                      className="absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-rose-600"
+              <div className="space-y-2">
+                <div className="grid grid-cols-3 gap-2">
+                  {files.map((item) => (
+                    <div
+                      key={item.id}
+                      className="group relative aspect-[3/4] overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
+                      <img
+                        src={item.previewUrl}
+                        alt="共有画像"
+                        className="h-full w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFile(item.id)}
+                        aria-label="画像を除外"
+                        className="absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setOshinagakiStatus('has_menu')}
+                    className={`rounded-lg border py-1.5 text-xs font-bold transition ${
+                      oshinagakiStatus === 'has_menu'
+                        ? 'border-sky-500 bg-sky-50 text-sky-700'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    お品書きとして登録
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOshinagakiStatus('waiting')}
+                    className={`rounded-lg border py-1.5 text-xs font-bold transition ${
+                      oshinagakiStatus === 'waiting'
+                        ? 'border-amber-500 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    お品書き待ち（告知画像）
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-center text-xs text-slate-500">
