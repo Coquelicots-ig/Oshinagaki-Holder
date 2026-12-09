@@ -108,6 +108,7 @@ export function CircleFormModal({
   );
   const [priority, setPriority] = useState<Priority>(initialCircle?.priority ?? 'medium');
   const [collected, setCollected] = useState(initialCircle?.collected ?? false);
+  const [hasMailOrder, setHasMailOrder] = useState(initialCircle?.hasMailOrder ?? false);
   const [budget, setBudget] = useState(initialCircle?.budget ? String(initialCircle.budget) : '');
   const [sourceUrl, setSourceUrl] = useState(initialCircle?.sourceUrl ?? '');
   const [snsUrl, setSnsUrl] = useState(initialCircle?.snsUrl ?? '');
@@ -238,6 +239,7 @@ export function CircleFormModal({
         oshinagakiStatus: finalStatus,
         priority,
         collected,
+        hasMailOrder,
         assigneeType: initialCircle?.assigneeType ?? 'self',
         assigneeNote: initialCircle?.assigneeNote ?? '',
         budget: parsedBudget,
@@ -287,8 +289,14 @@ export function CircleFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-center sm:p-4">
-      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <h2 className="text-base font-bold text-slate-900">
@@ -624,16 +632,28 @@ export function CircleFormModal({
             />
           </div>
 
-          {/* Collected Checkbox */}
-          <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200">
-            <input
-              type="checkbox"
-              checked={collected}
-              onChange={(e) => setCollected(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-            />
-            <span className="text-sm font-bold text-slate-800">回収済みにする</span>
-          </label>
+          {/* Mail Order & Collected Checkboxes */}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-teal-50/70 px-3 py-2.5 ring-1 ring-teal-200">
+              <input
+                type="checkbox"
+                checked={hasMailOrder}
+                onChange={(e) => setHasMailOrder(e.target.checked)}
+                className="h-4 w-4 rounded border-teal-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span className="text-sm font-bold text-teal-900">通販あり</span>
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200">
+              <input
+                type="checkbox"
+                checked={collected}
+                onChange={(e) => setCollected(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span className="text-sm font-bold text-slate-800">回収済み</span>
+            </label>
+          </div>
 
           {/* Delete button (edit mode only) */}
           {isEditing && (

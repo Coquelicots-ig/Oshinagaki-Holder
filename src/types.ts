@@ -24,6 +24,7 @@ export interface CircleRecord {
   oshinagakiStatus: OshinagakiStatus;
   priority: Priority;
   collected: boolean;
+  hasMailOrder?: boolean;
   assigneeType: AssigneeType;
   assigneeNote: string;
   budget: number;
@@ -68,6 +69,7 @@ export interface FilterState {
   oshinagaki: 'all' | OshinagakiStatus;
   collected: 'all' | 'uncollected' | 'collected';
   priority: 'all' | Priority;
+  mailOrder: 'all' | 'yes';
   assignee: 'all' | AssigneeType;
   query: string;
   sort: SortMode;
@@ -79,6 +81,7 @@ export const DEFAULT_FILTER: FilterState = {
   oshinagaki: 'all',
   collected: 'all',
   priority: 'all',
+  mailOrder: 'all',
   assignee: 'all',
   query: '',
   sort: 'space',

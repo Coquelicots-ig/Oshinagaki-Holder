@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Package,
   Pencil,
   X,
   ZoomIn,
@@ -211,6 +212,12 @@ export function OshinagakiViewer({
               {!isSingleDay && circle.day ? `${circle.day} ` : ''}
               {spaceLabel}
             </span>
+            {circle.hasMailOrder && (
+              <span className="flex shrink-0 items-center gap-0.5 rounded bg-teal-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                <Package className="h-2.5 w-2.5" />
+                通販あり
+              </span>
+            )}
             <h2 className="truncate text-sm font-bold">{circle.name}</h2>
           </div>
         </div>
@@ -252,9 +259,14 @@ export function OshinagakiViewer({
         </div>
       </div>
 
-      {/* Main image stage */}
+      {/* Main image stage (tapping black area outside image closes viewer when not zoomed) */}
       <div
         className="relative flex flex-1 touch-none items-center justify-center overflow-hidden bg-black"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && scale <= 1.05) {
+            onClose();
+          }
+        }}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}

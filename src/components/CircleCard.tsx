@@ -1,4 +1,4 @@
-import { Check, Clock, ExternalLink, Images } from 'lucide-react';
+import { Check, Clock, ExternalLink, Images, Package } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import type { CircleRecord } from '../types';
@@ -105,6 +105,12 @@ export function CircleCard({
               出さない
             </span>
           )}
+          {circle.hasMailOrder && (
+            <span className="flex items-center gap-0.5 rounded-md bg-teal-500/95 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+              <Package className="h-2.5 w-2.5" />
+              通販あり
+            </span>
+          )}
         </div>
 
         {/* Top-right: Collected quick toggle & multi-image count */}
@@ -209,6 +215,12 @@ export function CircleCard({
               {isWaiting && <Clock className="h-2.5 w-2.5" />}
               {isWaiting ? 'お品書き待ち' : '出さない'}
             </span>
+            {circle.hasMailOrder && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-800">
+                <Package className="h-2.5 w-2.5" />
+                通販あり
+              </span>
+            )}
           </div>
         </div>
 

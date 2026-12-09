@@ -28,6 +28,7 @@ export function FilterBar({
     filter.oshinagaki !== 'all' ||
     filter.collected !== 'all' ||
     filter.priority !== 'all' ||
+    filter.mailOrder !== 'all' ||
     filter.query.trim() !== '';
 
   const cycleGridCols = () => {
@@ -214,6 +215,23 @@ export function FilterBar({
             )}
           >
             優先:高
+          </button>
+
+          {/* Mail order */}
+          <button
+            type="button"
+            onClick={() =>
+              onChange({
+                ...filter,
+                mailOrder: filter.mailOrder === 'yes' ? 'all' : 'yes',
+              })
+            }
+            className={chipClass(
+              filter.mailOrder === 'yes',
+              'bg-teal-600 text-white border-teal-600'
+            )}
+          >
+            通販あり
           </button>
 
           {isFiltered && (
