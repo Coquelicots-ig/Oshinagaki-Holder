@@ -125,7 +125,7 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                 <h3 className="font-bold text-slate-900">Android：共有シートから1タップ取り込み</h3>
                 <p className="mt-1 text-slate-600">
                   Chromeから「アプリをインストール」しておくと、X・Bluesky・ギャラリーなどの「共有」メニューに
-                  <strong>「お品書き」</strong>が表示されます。画像（複数枚OK）や投稿URLを送ると、クイック取り込み画面が自動で開きます。
+                  <strong>「お品書きホルダー」</strong>が表示されます。画像（複数枚OK）や投稿URLを送ると、クイック取り込み画面が自動で開きます。
                 </p>
               </div>
 
