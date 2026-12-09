@@ -280,11 +280,13 @@ export function App() {
         />
       )}
 
-      {/* CSV Import / Local Backup Modal */}
+      {/* CSV / URL(Beta) Import & Local Backup Modal */}
       {dataModalTab && currentEvent && (
         <DataModal
           eventId={currentEvent.id}
           eventName={currentEvent.name}
+          days={days}
+          areas={eventAreas}
           existingCircles={allCircles}
           initialTab={dataModalTab}
           onClose={() => setDataModalTab(null)}

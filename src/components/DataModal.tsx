@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Link2,
   ShieldCheck,
   Trash2,
   Upload,
@@ -25,13 +26,16 @@ import {
   type ParsedCsvCircle,
 } from '../utils/csvImport';
 import { exportBackupZip, restoreBackupZip } from '../utils/backup';
+import { UrlBatchImportSection } from './UrlBatchImportSection';
 import { ConfirmDialog } from './ConfirmDialog';
 
-export type DataModalTab = 'csv' | 'backup';
+export type DataModalTab = 'csv' | 'url' | 'backup';
 
 interface DataModalProps {
   eventId: string;
   eventName: string;
+  days: string[];
+  areas: string[];
   existingCircles: CircleRecord[];
   initialTab?: DataModalTab;
   onClose: () => void;
@@ -41,6 +45,8 @@ interface DataModalProps {
 export function DataModal({
   eventId,
   eventName,
+  days,
+  areas,
   existingCircles,
   initialTab = 'csv',
   onClose,
@@ -225,11 +231,12 @@ export function DataModal({
           </button>
         </div>
 
-        {/* 2-tab switcher */}
-        <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50 px-3 pt-2">
+        {/* 3-tab switcher */}
+        <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50 px-3 pt-2">
           {(
             [
               ['csv', 'CSV取込', FileSpreadsheet],
+              ['url', 'URL一括(β)', Link2],
               ['backup', '保存/削除', Download],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -263,6 +270,18 @@ export function DataModal({
             <div className="rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-800 ring-1 ring-rose-200">
               {errorMessage}
             </div>
+          )}
+
+          {/* Tab 2: URL Batch Import (Beta) */}
+          {activeTab === 'url' && (
+            <UrlBatchImportSection
+              eventId={eventId}
+              eventName={eventName}
+              days={days}
+              areas={areas}
+              existingCircles={existingCircles}
+              onCompleted={(msg) => setStatusMessage(msg)}
+            />
           )}
 
           {/* Tab 1: CSV Import */}

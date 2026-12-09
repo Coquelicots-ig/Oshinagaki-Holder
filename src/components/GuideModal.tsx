@@ -182,6 +182,12 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                     「地図は紙やカタログ、お品書きはスマホで最短1タップ」という当日運用に特化しています。地図機能はあえて持たず、お品書き閲覧と回収管理を軽快にすることに絞っています。
                   </p>
                 </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">URL一括(β)機能について</h4>
+                  <p className="mt-0.5 text-slate-600">
+                    「URL一括(β)」タブでのX投稿自動取得は、外部の公開読み取りAPI（FxTwitter）を利用する実験的機能です。外部側の仕様変更や制限で取得できない場合は、OS共有シートや手動登録をご利用ください。
+                  </p>
+                </div>
               </div>
 
               <button

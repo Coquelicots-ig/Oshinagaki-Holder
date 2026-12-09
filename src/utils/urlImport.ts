@@ -7,6 +7,29 @@ export interface SpaceHint {
   space?: string;
 }
 
+export interface FetchedUrlItem {
+  id: string;
+  inputUrl: string;
+  status: 'ok' | 'error';
+  error?: string;
+  sourceUrl: string;
+  snsUrl: string;
+  authorName: string;
+  screenName: string;
+  text: string;
+  photoUrls: string[];
+  hint: SpaceHint;
+  suggestedCircleId: string | null;
+}
+
+const X_STATUS_RE =
+  /https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com)\/([A-Za-z0-9_]+)\/status\/(\d+)/i;
+
+const DIRECT_IMAGE_RE =
+  /^https?:\/\/.+\.(?:png|jpe?g|webp|gif)(?:\?.*)?$/i;
+
+const PBS_TWIMG_RE = /^https?:\/\/pbs\.twimg\.com\/media\/.+/i;
+
 function toHalfWidth(str: string): string {
   return str
     .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) =>
@@ -84,7 +107,7 @@ export function extractSpaceHints(
 }
 
 export function suggestMatchingCircle(
-  item: { screenName: string; authorName: string; hint: SpaceHint },
+  item: Pick<FetchedUrlItem, 'screenName' | 'authorName' | 'hint'>,
   existingCircles: CircleRecord[]
 ): string | null {
   const screenLower = item.screenName.toLowerCase();
@@ -92,32 +115,235 @@ export function suggestMatchingCircle(
   if (screenLower) {
     const byHandle = existingCircles.find((c) => {
       const urls = `${c.snsUrl} ${c.sourceUrl}`.toLowerCase();
-      return urls.includes(`/${screenLower}`) || urls.includes(`@${screenLower}`);
+      return (
+        urls.includes(`x.com/${screenLower}`) ||
+        urls.includes(`twitter.com/${screenLower}`) ||
+        urls.includes(`@${screenLower}`)
+      );
     });
     if (byHandle) return byHandle.id;
   }
 
   if (item.hint.block && item.hint.space) {
-    const blockLower = item.hint.block.toLowerCase();
-    const spaceLower = item.hint.space.toLowerCase();
-    const bySpace = existingCircles.find(
-      (c) =>
-        c.block.toLowerCase() === blockLower &&
-        c.space.toLowerCase() === spaceLower &&
-        (!item.hint.area || !c.area || c.area === item.hint.area)
-    );
+    const targetBlock = item.hint.block.toLowerCase();
+    const targetSpace = item.hint.space.toLowerCase();
+    const bySpace = existingCircles.find((c) => {
+      if (
+        c.block.trim().toLowerCase() !== targetBlock ||
+        c.space.trim().toLowerCase() !== targetSpace
+      ) {
+        return false;
+      }
+      if (
+        item.hint.area &&
+        c.area &&
+        !c.area.startsWith(item.hint.area) &&
+        !item.hint.area.startsWith(c.area)
+      ) {
+        return false;
+      }
+      if (item.hint.day && c.day && c.day !== item.hint.day) {
+        return false;
+      }
+      return true;
+    });
     if (bySpace) return bySpace.id;
   }
 
-  const authorLower = item.authorName.trim().toLowerCase();
-  if (authorLower.length >= 2) {
-    const byName = existingCircles.find(
-      (c) =>
-        c.name.toLowerCase().includes(authorLower) ||
-        (c.author && c.author.toLowerCase().includes(authorLower))
-    );
+  const authorClean = item.authorName.trim().toLowerCase();
+  if (authorClean.length >= 2) {
+    const byName = existingCircles.find((c) => {
+      const cName = c.name.trim().toLowerCase();
+      const cAuthor = c.author.trim().toLowerCase();
+      return (
+        (cAuthor && (cAuthor === authorClean || authorClean.includes(cAuthor))) ||
+        (cName && authorClean.includes(cName))
+      );
+    });
     if (byName) return byName.id;
   }
 
   return null;
+}
+
+interface FxTwitterPhoto {
+  url?: string;
+}
+
+interface FxTwitterResponse {
+  code?: number;
+  message?: string;
+  tweet?: {
+    text?: string;
+    author?: {
+      name?: string;
+      screen_name?: string;
+    };
+    media?: {
+      photos?: FxTwitterPhoto[];
+      all?: { type?: string; url?: string }[];
+    };
+  };
+}
+
+export async function fetchOshinagakiFromUrl(
+  inputUrl: string,
+  eventAreas: string[],
+  eventDays: string[],
+  existingCircles: CircleRecord[]
+): Promise<FetchedUrlItem> {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  if (DIRECT_IMAGE_RE.test(inputUrl) || PBS_TWIMG_RE.test(inputUrl)) {
+    return {
+      id,
+      inputUrl,
+      status: 'ok',
+      sourceUrl: inputUrl,
+      snsUrl: '',
+      authorName: '画像URLから登録',
+      screenName: '',
+      text: '',
+      photoUrls: [inputUrl],
+      hint: eventDays.length === 1 ? { day: eventDays[0] } : {},
+      suggestedCircleId: null,
+    };
+  }
+
+  const xMatch = inputUrl.match(X_STATUS_RE);
+  if (!xMatch) {
+    return {
+      id,
+      inputUrl,
+      status: 'error',
+      error: 'XのポストURLまたは画像直リンク以外は非対応です。',
+      sourceUrl: inputUrl,
+      snsUrl: '',
+      authorName: '',
+      screenName: '',
+      text: '',
+      photoUrls: [],
+      hint: {},
+      suggestedCircleId: null,
+    };
+  }
+
+  const [, rawUser, tweetId] = xMatch;
+  const apiUrl = `https://api.fxtwitter.com/${rawUser}/status/${tweetId}`;
+
+  try {
+    const res = await fetch(apiUrl);
+    if (!res.ok) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: `ポストを取得できませんでした（HTTP ${res.status} / 非公開・削除済の可能性）`,
+        sourceUrl: inputUrl,
+        snsUrl: '',
+        authorName: '',
+        screenName: rawUser,
+        text: '',
+        photoUrls: [],
+        hint: {},
+        suggestedCircleId: null,
+      };
+    }
+
+    const data = (await res.json()) as FxTwitterResponse;
+    const tweet = data.tweet;
+    if (!tweet) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: 'ポストの内容を取得できませんでした。',
+        sourceUrl: inputUrl,
+        snsUrl: '',
+        authorName: '',
+        screenName: rawUser,
+        text: '',
+        photoUrls: [],
+        hint: {},
+        suggestedCircleId: null,
+      };
+    }
+
+    const photosFromPhotos = (tweet.media?.photos ?? [])
+      .map((p) => p.url)
+      .filter((u): u is string => Boolean(u));
+    const photosFromAll = (tweet.media?.all ?? [])
+      .filter((m) => m.type === 'photo' && m.url)
+      .map((m) => m.url!);
+    const photoUrls = photosFromPhotos.length > 0 ? photosFromPhotos : photosFromAll;
+
+    const screenName = tweet.author?.screen_name ?? rawUser;
+    const authorName = tweet.author?.name ?? screenName;
+    const text = tweet.text ?? '';
+    const sourceUrl = `https://x.com/${screenName}/status/${tweetId}`;
+    const snsUrl = `https://x.com/${screenName}`;
+    const hint = extractSpaceHints(text, eventAreas, eventDays);
+
+    if (photoUrls.length === 0) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: 'このポストには画像が添付されていません。',
+        sourceUrl,
+        snsUrl,
+        authorName,
+        screenName,
+        text,
+        photoUrls: [],
+        hint,
+        suggestedCircleId: null,
+      };
+    }
+
+    const suggestedCircleId = suggestMatchingCircle(
+      { screenName, authorName, hint },
+      existingCircles
+    );
+
+    return {
+      id,
+      inputUrl,
+      status: 'ok',
+      sourceUrl,
+      snsUrl,
+      authorName,
+      screenName,
+      text,
+      photoUrls,
+      hint,
+      suggestedCircleId,
+    };
+  } catch (err) {
+    return {
+      id,
+      inputUrl,
+      status: 'error',
+      error:
+        err instanceof Error
+          ? `通信エラー: ${err.message}`
+          : 'ポスト取得中に通信エラーが発生しました。',
+      sourceUrl: inputUrl,
+      snsUrl: '',
+      authorName: '',
+      screenName: rawUser,
+      text: '',
+      photoUrls: [],
+      hint: {},
+      suggestedCircleId: null,
+    };
+  }
+}
+
+export async function downloadImageBlob(url: string): Promise<Blob> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`画像のダウンロードに失敗しました (HTTP ${res.status})`);
+  }
+  return res.blob();
 }
