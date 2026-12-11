@@ -218,7 +218,7 @@ export function ShareImportModal({
         return;
       }
       const newImageIds = await saveCompressedImages(target.id);
-      const mergedImageIds = [...target.imageIds, ...newImageIds];
+      const mergedImageIds = [...newImageIds, ...target.imageIds];
       const nextMemo =
         memo.trim() && !target.memo.includes(memo.trim())
           ? target.memo
@@ -230,7 +230,10 @@ export function ShareImportModal({
         imageIds: mergedImageIds,
         oshinagakiStatus:
           newImageIds.length > 0 ? oshinagakiStatus : target.oshinagakiStatus,
-        sourceUrl: target.sourceUrl || sourceUrl.trim(),
+        area: target.area || (hint.area ?? ''),
+        block: target.block || (hint.block ?? ''),
+        space: target.space || (hint.space ?? ''),
+        sourceUrl: sourceUrl.trim() || target.sourceUrl,
         snsUrl: target.snsUrl || snsUrl.trim(),
         memo: nextMemo,
         updatedAt: now,

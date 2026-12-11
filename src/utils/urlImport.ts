@@ -96,7 +96,8 @@ export function extractSpaceHints(
     }
   }
 
-  const blockSpaceRe = /(?:^|[\s「【『(\[])([A-Za-zぁ-んァ-ヶ])[-\s]?(\d{1,2}[abAB]{1,2})(?=[\s」】』)\],、。]|$)/;
+  // Fallback: Block + Space without area (e.g., あ01a, A-12b, @A-12a, ＠あ01b, C109あ01b, 1日目A12a)
+  const blockSpaceRe = /(?:^|[\s「【『(\[@＠|｜/／・,、。]|日目|[Cc]\d{2,3}|[Cc][Oo][Mm][Ii][Tt][Ii][Aa]\d+)([A-Za-zぁ-んァ-ヶ])[-\s]?(\d{1,2}[abAB]{1,2})(?=[\s」】』)\]|｜/／・,、。]|$)/;
   const m2 = text.match(blockSpaceRe);
   if (m2) {
     hint.block = m2[1];
@@ -104,6 +105,24 @@ export function extractSpaceHints(
   }
 
   return hint;
+}
+
+export function extractSpaceHintsFromSources(
+  sources: string[],
+  eventAreas: string[],
+  eventDays: string[]
+): SpaceHint {
+  const merged: SpaceHint = {};
+  for (const src of sources) {
+    if (!src) continue;
+    const h = extractSpaceHints(src, eventAreas, eventDays);
+    if (!merged.day && h.day) merged.day = h.day;
+    if (!merged.area && h.area) merged.area = h.area;
+    if (!merged.block && h.block) merged.block = h.block;
+    if (!merged.space && h.space) merged.space = h.space;
+    if (merged.area && merged.block && merged.space && merged.day) break;
+  }
+  return merged;
 }
 
 export function suggestMatchingCircle(
@@ -282,7 +301,8 @@ export async function fetchOshinagakiFromUrl(
     const text = tweet.text ?? '';
     const sourceUrl = `https://x.com/${screenName}/status/${tweetId}`;
     const snsUrl = `https://x.com/${screenName}`;
-    const hint = extractSpaceHints(text, eventAreas, eventDays);
+    // Check both tweet text and X display name (many creators put space code at end of handle name)
+    const hint = extractSpaceHintsFromSources([text, authorName], eventAreas, eventDays);
 
     if (photoUrls.length === 0) {
       return {

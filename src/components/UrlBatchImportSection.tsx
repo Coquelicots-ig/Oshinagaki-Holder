@@ -134,9 +134,13 @@ export function UrlBatchImportSection({
             const existing = await db.circles.get(row.targetCircleId);
             if (existing) {
               await db.circles.update(existing.id, {
-                imageIds: [...existing.imageIds, ...newImages.map((img) => img.id)],
+                imageIds: [...newImages.map((img) => img.id), ...existing.imageIds],
                 oshinagakiStatus: importStatus,
-                sourceUrl: existing.sourceUrl || row.item.sourceUrl,
+                day: existing.day || row.day,
+                area: existing.area || row.area.trim(),
+                block: existing.block || row.block.trim(),
+                space: existing.space || row.space.trim(),
+                sourceUrl: row.item.sourceUrl || existing.sourceUrl,
                 snsUrl: existing.snsUrl || row.item.snsUrl,
                 updatedAt: now,
               });
