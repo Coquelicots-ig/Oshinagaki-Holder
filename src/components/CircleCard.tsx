@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import type { CircleRecord } from '../types';
 import { formatSpaceLabel } from '../utils/spaceSort';
+import { toSafeHttpUrl } from '../utils/safeUrl';
 import { useObjectUrl } from '../hooks/useObjectUrl';
 
 interface CircleCardProps {
@@ -38,7 +39,7 @@ export function CircleCard({
   const isWaiting = circle.oshinagakiStatus === 'waiting';
   const isNoMenu = circle.oshinagakiStatus === 'none';
   const spaceLabel = formatSpaceLabel(circle);
-  const directXUrl = circle.snsUrl || circle.sourceUrl;
+  const directXUrl = toSafeHttpUrl(circle.snsUrl) ?? toSafeHttpUrl(circle.sourceUrl);
 
   const handleCardClick = () => {
     if (!isLocked) {

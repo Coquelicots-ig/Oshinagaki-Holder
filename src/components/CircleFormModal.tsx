@@ -16,6 +16,7 @@ import type {
   Priority,
 } from '../types';
 import { compressOshinagakiImage } from '../utils/imageCompress';
+import { toSafeHttpUrl } from '../utils/safeUrl';
 import { useObjectUrl } from '../hooks/useObjectUrl';
 
 interface CircleFormModalProps {
@@ -287,6 +288,9 @@ export function CircleFormModal({
     await deleteCircleWithImages(initialCircle.id);
     onClose();
   };
+
+  const safeSourceUrl = toSafeHttpUrl(sourceUrl);
+  const safeSnsUrl = toSafeHttpUrl(snsUrl);
 
   return (
     <div
@@ -574,9 +578,9 @@ export function CircleFormModal({
             <div>
               <div className="mb-1 flex items-center justify-between">
                 <label className="text-xs font-bold text-slate-700">お品書き元投稿 URL</label>
-                {sourceUrl && (
+                {safeSourceUrl && (
                   <a
-                    href={sourceUrl}
+                    href={safeSourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-0.5 text-[11px] font-medium text-indigo-600"
@@ -599,9 +603,9 @@ export function CircleFormModal({
                 <label className="text-xs font-bold text-slate-700">
                   サークルSNS / Webカタログ URL
                 </label>
-                {snsUrl && (
+                {safeSnsUrl && (
                   <a
-                    href={snsUrl}
+                    href={safeSnsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-0.5 text-[11px] font-medium text-indigo-600"

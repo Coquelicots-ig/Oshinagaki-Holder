@@ -166,6 +166,8 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                 <h3 className="font-bold text-emerald-950">データはすべて端末内完結</h3>
                 <p className="mt-1 text-emerald-900/80">
                   登録したサークル情報・お品書き画像・金額メモは、すべてお使いの端末（ブラウザ内IndexedDB）にのみ保存されます。開発者のサーバーへ送信・収集されることは一切ありません。
+                  <br />
+                  ※「URL一括(β)」実行時のみ、入力されたURLを外部の公開読み取りAPI（api.fxtwitter.com）へ送信します。
                 </p>
               </div>
 
@@ -173,7 +175,13 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                 <div>
                   <h4 className="font-bold text-slate-900">データのバックアップについて</h4>
                   <p className="mt-0.5 text-slate-600">
-                    端末のストレージ不足やブラウザのデータ削除により保存内容が消える可能性があります。イベント前日や機種変更前に「一括/保存 → 保存/削除」から画像込みZIPバックアップを保存してください。
+                    端末のストレージ不足やブラウザのデータ削除により保存内容が消える可能性があります。イベント前日や機種変更前に「取込/保存 → 保存/削除」から画像込みZIPバックアップを保存してください。
+                  </p>
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">著作権・免責事項</h4>
+                  <p className="mt-0.5 text-slate-600">
+                    本アプリは非公式の個人開発ツールであり、コミックマーケット・COMITIA等の各イベント主催者様およびX社とは一切関係ありません。保存したお品書き画像の著作権は各サークル・作家様に帰属するため、私的利用の範囲でご利用ください。
                   </p>
                 </div>
                 <div>
@@ -186,6 +194,12 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                   <h4 className="font-bold text-slate-900">URL一括(β)機能について</h4>
                   <p className="mt-0.5 text-slate-600">
                     「URL一括(β)」タブでのX投稿自動取得は、外部の公開読み取りAPI（FxTwitter）を利用する実験的機能です。外部側の仕様変更や制限で取得できない場合は、OS共有シートや手動登録をご利用ください。
+                  </p>
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">利用オープンソースライブラリ</h4>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    React / Vite / Tailwind CSS / Dexie.js / JSZip / Lucide Icons（MIT / Apache-2.0）
                   </p>
                 </div>
               </div>

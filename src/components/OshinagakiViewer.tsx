@@ -14,6 +14,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import type { CircleRecord } from '../types';
 import { formatSpaceLabel } from '../utils/spaceSort';
+import { toSafeHttpUrl } from '../utils/safeUrl';
 import { useObjectUrl } from '../hooks/useObjectUrl';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -122,6 +123,8 @@ export function OshinagakiViewer({
   if (!circle) return null;
 
   const spaceLabel = formatSpaceLabel(circle);
+  const safeSourceUrl = toSafeHttpUrl(circle.sourceUrl);
+  const safeSnsUrl = toSafeHttpUrl(circle.snsUrl);
 
   const executeToggleCollected = async () => {
     const nextCollected = !circle.collected;
@@ -340,7 +343,7 @@ export function OshinagakiViewer({
       {/* Bottom quick control panel */}
       <div className="border-t border-slate-800 bg-slate-950/95 px-3 pt-2.5 pb-3 backdrop-blur safe-bottom">
         {/* Memo / Links row (collapsible) */}
-        {(circle.memo || circle.sourceUrl || circle.snsUrl) && (
+        {(circle.memo || safeSourceUrl || safeSnsUrl) && (
           <div className="mb-2">
             <button
               type="button"
@@ -352,11 +355,11 @@ export function OshinagakiViewer({
             {showDetails && (
               <div className="space-y-1.5 rounded-lg bg-slate-900/90 p-2 text-xs text-slate-200">
                 {circle.memo && <p className="whitespace-pre-wrap leading-snug">{circle.memo}</p>}
-                {(circle.sourceUrl || circle.snsUrl) && (
+                {(safeSourceUrl || safeSnsUrl) && (
                   <div className="flex flex-wrap gap-2 pt-0.5">
-                    {circle.sourceUrl && (
+                    {safeSourceUrl && (
                       <a
-                        href={circle.sourceUrl}
+                        href={safeSourceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-slate-700"
@@ -365,9 +368,9 @@ export function OshinagakiViewer({
                         元投稿を開く
                       </a>
                     )}
-                    {circle.snsUrl && (
+                    {safeSnsUrl && (
                       <a
-                        href={circle.snsUrl}
+                        href={safeSnsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[11px] font-medium text-indigo-300 hover:bg-slate-700"
