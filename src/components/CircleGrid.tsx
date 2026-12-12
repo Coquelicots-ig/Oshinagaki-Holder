@@ -19,6 +19,7 @@ interface CircleGridProps {
   onAddCircle: () => void;
   onOpenData: (tab?: DataModalTab) => void;
   onInsertSample: () => void;
+  insertingSample?: boolean;
   onResetFilter: () => void;
 }
 
@@ -40,6 +41,7 @@ export function CircleGrid({
   onAddCircle,
   onOpenData,
   onInsertSample,
+  insertingSample = false,
   onResetFilter,
 }: CircleGridProps) {
   // Batch-load first thumbnail blobs in a single IndexedDB query (eliminates N+1 subscriptions)
@@ -91,11 +93,12 @@ export function CircleGrid({
             </button>
             <button
               type="button"
+              disabled={insertingSample}
               onClick={onInsertSample}
-              className="mt-1 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-600 transition active:scale-[0.98] hover:bg-slate-200"
+              className="mt-1 flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-600 transition active:scale-[0.98] hover:bg-slate-200 disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              デモデータ（5件）を入れて試す
+              {insertingSample ? 'デモデータを作成中...' : 'デモデータ（5件）を入れて試す'}
             </button>
           </div>
         </div>

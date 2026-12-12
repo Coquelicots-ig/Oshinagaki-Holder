@@ -138,17 +138,35 @@ export function extractSpaceHintsFromSources(
   return merged;
 }
 
+const X_RESERVED_PATHS = new Set(['i', 'home', 'explore', 'search', 'intent', 'share']);
+
+export function extractSnsInfo(url: string): { handle: string; snsUrl: string } {
+  const xm = url.match(/https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]+)(?:[/?#]|$)/i);
+  if (xm) {
+    const handle = xm[1];
+    if (!X_RESERVED_PATHS.has(handle.toLowerCase())) {
+      return { handle, snsUrl: `https://x.com/${handle}` };
+    }
+  }
+  const bm = url.match(/https?:\/\/(?:www\.)?bsky\.app\/profile\/([^/?#\s]+)(?:[/?#]|$)/i);
+  if (bm) {
+    return { handle: bm[1], snsUrl: `https://bsky.app/profile/${bm[1]}` };
+  }
+  return { handle: '', snsUrl: '' };
+}
+
 function extractHandlesFromCircle(c: CircleRecord): string[] {
   const handles = new Set<string>();
   for (const url of [c.snsUrl, c.sourceUrl]) {
     if (!url) continue;
-    const xm = url.match(/(?:x\.com|twitter\.com)\/([A-Za-z0-9_]+)(?:[/?#]|$)/i);
-    if (xm) handles.add(xm[1].toLowerCase());
-    const bm = url.match(/bsky\.app\/profile\/([^/?#\s]+)(?:[/?#]|$)/i);
-    if (bm) handles.add(bm[1].toLowerCase());
+    const { handle } = extractSnsInfo(url);
+    if (handle) handles.add(handle.toLowerCase());
   }
   const authorAt = c.author.match(/^@([A-Za-z0-9_.-]+)$/);
-  if (authorAt) handles.add(authorAt[1].toLowerCase());
+  if (authorAt) {
+    const h = authorAt[1].toLowerCase();
+    if (!X_RESERVED_PATHS.has(h)) handles.add(h);
+  }
   return Array.from(handles);
 }
 

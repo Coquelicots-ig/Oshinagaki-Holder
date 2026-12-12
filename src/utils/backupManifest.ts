@@ -84,11 +84,38 @@ export function validateManifest(raw: unknown, mode: 'replace' | 'merge'): Backu
     };
   });
 
+  const normalizedImages: BackupImageMeta[] = m.images.map((img) => {
+    if (
+      !img ||
+      typeof img.id !== 'string' ||
+      !img.id ||
+      typeof img.circleId !== 'string' ||
+      !img.circleId ||
+      typeof img.eventId !== 'string' ||
+      !img.eventId
+    ) {
+      throw new Error('バックアップ内の画像メタデータにID欠損があります。');
+    }
+    return {
+      id: img.id,
+      circleId: img.circleId,
+      eventId: img.eventId,
+      mimeType: typeof img.mimeType === 'string' && img.mimeType ? img.mimeType : 'image/webp',
+      width: typeof img.width === 'number' && Number.isFinite(img.width) ? img.width : 0,
+      height: typeof img.height === 'number' && Number.isFinite(img.height) ? img.height : 0,
+      byteSize:
+        typeof img.byteSize === 'number' && Number.isFinite(img.byteSize)
+          ? img.byteSize
+          : undefined,
+      createdAt: typeof img.createdAt === 'number' ? img.createdAt : Date.now(),
+    };
+  });
+
   return {
     version: m.version,
     exportedAt: typeof m.exportedAt === 'number' ? m.exportedAt : Date.now(),
     events: normalizedEvents,
     circles: normalizedCircles,
-    images: m.images,
+    images: normalizedImages,
   };
 }

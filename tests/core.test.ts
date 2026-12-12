@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toSafeHttpUrl } from '../src/utils/safeUrl.ts';
 import {
+  extractSnsInfo,
   extractSpaceHints,
   extractSpaceHintsFromSources,
   extractUrlsFromInput,
@@ -136,6 +137,23 @@ test('Bluesky post URLs are recognized and matched by profile handle', () => {
   );
 });
 
+test('extractSnsInfo and suggestMatchingCircle ignore reserved X paths like /i/status', () => {
+  assert.deepEqual(extractSnsInfo('https://x.com/i/status/123456'), { handle: '', snsUrl: '' });
+  assert.deepEqual(extractSnsInfo('https://x.com/home'), { handle: '', snsUrl: '' });
+  assert.deepEqual(extractSnsInfo('https://x.com/star_artist/status/999'), {
+    handle: 'star_artist',
+    snsUrl: 'https://x.com/star_artist',
+  });
+
+  const circles = [
+    makeCircle({ id: 'c-reserved', sourceUrl: 'https://x.com/i/status/123456', snsUrl: '' }),
+  ];
+  assert.equal(
+    suggestMatchingCircle({ screenName: 'i', authorName: '', hint: {} }, circles),
+    null
+  );
+});
+
 test('compareBySpace sorts numerically by day, area, block, and space number', () => {
   const c10 = makeCircle({ id: '10', area: '東', block: 'A', space: '10a' });
   const c2 = makeCircle({ id: '2', area: '東', block: 'A', space: '2a' });
@@ -211,13 +229,24 @@ test('validateManifest rejects corrupted manifests and normalizes missing fields
   assert.throws(() =>
     validateManifest({ version: 2, events: [{ id: '' }], circles: [], images: [] }, 'merge')
   );
+  assert.throws(() =>
+    validateManifest(
+      {
+        version: 2,
+        events: [{ id: 'ev-1', name: 'C109' }],
+        circles: [],
+        images: [{ id: 'img-1', circleId: 'c-1' }],
+      },
+      'merge'
+    )
+  );
 
   const valid = validateManifest(
     {
       version: 2,
       events: [{ id: 'ev-1', name: 'C109' }],
       circles: [{ id: 'c-1', eventId: 'ev-1' }],
-      images: [],
+      images: [{ id: 'img-1', circleId: 'c-1', eventId: 'ev-1' }],
     },
     'replace'
   );
@@ -225,4 +254,6 @@ test('validateManifest rejects corrupted manifests and normalizes missing fields
   assert.equal(valid.circles[0].name, '名称未設定');
   assert.deepEqual(valid.circles[0].imageIds, []);
   assert.equal(valid.circles[0].oshinagakiStatus, 'waiting');
+  assert.equal(valid.images[0].mimeType, 'image/webp');
+  assert.equal(valid.images[0].width, 0);
 });

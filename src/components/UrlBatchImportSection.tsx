@@ -142,28 +142,27 @@ export function UrlBatchImportSection({
         }
 
         if (newImages.length === 0) continue;
-        totalImages += newImages.length;
-
+        let savedRow = false;
         await db.transaction('rw', db.circles, db.images, async () => {
-          await db.images.bulkAdd(newImages);
-
           if (row.targetCircleId) {
             const existing = await db.circles.get(row.targetCircleId);
-            if (existing) {
-              await db.circles.update(existing.id, {
-                imageIds: [...newImages.map((img) => img.id), ...existing.imageIds],
-                oshinagakiStatus: importStatus,
-                day: existing.day || row.day,
-                area: existing.area || row.area.trim(),
-                block: existing.block || row.block.trim(),
-                space: existing.space || row.space.trim(),
-                sourceUrl: row.item.sourceUrl || existing.sourceUrl,
-                snsUrl: existing.snsUrl || row.item.snsUrl,
-                updatedAt: now,
-              });
-              updatedCount++;
-            }
+            if (!existing) return;
+            await db.images.bulkAdd(newImages);
+            await db.circles.update(existing.id, {
+              imageIds: [...newImages.map((img) => img.id), ...existing.imageIds],
+              oshinagakiStatus: importStatus,
+              day: existing.day || row.day,
+              area: existing.area || row.area.trim(),
+              block: existing.block || row.block.trim(),
+              space: existing.space || row.space.trim(),
+              sourceUrl: row.item.sourceUrl || existing.sourceUrl,
+              snsUrl: existing.snsUrl || row.item.snsUrl,
+              updatedAt: now,
+            });
+            updatedCount++;
+            savedRow = true;
           } else {
+            await db.images.bulkAdd(newImages);
             const record: CircleRecord = {
               id: circleId,
               eventId,
@@ -186,9 +185,13 @@ export function UrlBatchImportSection({
             };
             await db.circles.add(record);
             createdCount++;
+            savedRow = true;
           }
         });
-        succeededIds.add(row.item.id);
+        if (savedRow) {
+          totalImages += newImages.length;
+          succeededIds.add(row.item.id);
+        }
       }
 
       if (createdCount === 0 && updatedCount === 0) {

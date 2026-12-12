@@ -6,11 +6,13 @@ import { compressOshinagakiImage } from '../utils/imageCompress';
 import { formatSpaceLabel } from '../utils/spaceSort';
 import {
   downloadImageBlob,
+  extractSnsInfo,
   extractSpaceHints,
   extractUrlsFromInput,
   fetchOshinagakiFromUrl,
   isSupportedPostUrl,
   suggestMatchingCircle,
+  type SpaceHint,
 } from '../utils/urlImport';
 import type { IncomingSharePayload } from '../utils/shareTarget';
 
@@ -29,21 +31,6 @@ interface PreviewFile {
   id: string;
   file: File;
   previewUrl: string;
-}
-
-function extractSnsInfo(url: string): { handle: string; snsUrl: string } {
-  const xm = url.match(/https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]+)/i);
-  if (xm) {
-    const handle = xm[1];
-    if (!['i', 'home', 'explore', 'search', 'intent', 'share'].includes(handle.toLowerCase())) {
-      return { handle, snsUrl: `https://x.com/${handle}` };
-    }
-  }
-  const bm = url.match(/https?:\/\/(?:www\.)?bsky\.app\/profile\/([^/?#]+)/i);
-  if (bm) {
-    return { handle: bm[1], snsUrl: `https://bsky.app/profile/${bm[1]}` };
-  }
-  return { handle: '', snsUrl: '' };
 }
 
 export function ShareImportModal({
@@ -125,6 +112,7 @@ export function ShareImportModal({
   const [busy, setBusy] = useState(false);
   const [autoFetching, setAutoFetching] = useState(false);
   const [autoFetchNote, setAutoFetchNote] = useState<string | null>(null);
+  const [fetchedHint, setFetchedHint] = useState<SpaceHint | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filesRef = useRef<PreviewFile[]>(files);
@@ -154,6 +142,7 @@ export function ShareImportModal({
           );
           if (fetched.snsUrl) setSnsUrl((prev) => prev || fetched.snsUrl);
           if (fetched.sourceUrl) setSourceUrl(fetched.sourceUrl);
+          setFetchedHint(fetched.hint);
           if (fetched.hint.day) setDay(fetched.hint.day);
           if (fetched.hint.area) setArea(fetched.hint.area);
           if (fetched.hint.block) setBlock((prev) => prev || fetched.hint.block || '');
@@ -166,6 +155,7 @@ export function ShareImportModal({
         }
         if (fetched.sourceUrl) setSourceUrl(fetched.sourceUrl);
         if (fetched.snsUrl) setSnsUrl(fetched.snsUrl);
+        setFetchedHint(fetched.hint);
         if (fetched.hint.day) setDay(fetched.hint.day);
         if (fetched.hint.area) setArea(fetched.hint.area);
         if (fetched.hint.block) setBlock((prev) => prev || fetched.hint.block || '');
@@ -330,9 +320,10 @@ export function ShareImportModal({
           imageIds: mergedImageIds,
           oshinagakiStatus:
             newImageIds.length > 0 ? oshinagakiStatus : target.oshinagakiStatus,
-          area: target.area || (hint.area ?? ''),
-          block: target.block || (hint.block ?? ''),
-          space: target.space || (hint.space ?? ''),
+          day: target.day || fetchedHint?.day || hint.day || days[0] || '1日目',
+          area: target.area || fetchedHint?.area || hint.area || '',
+          block: target.block || fetchedHint?.block || hint.block || '',
+          space: target.space || fetchedHint?.space || hint.space || '',
           sourceUrl: sourceUrl.trim() || target.sourceUrl,
           snsUrl: target.snsUrl || snsUrl.trim(),
           memo: nextMemo,

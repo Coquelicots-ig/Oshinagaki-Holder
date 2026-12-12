@@ -86,45 +86,60 @@ export async function restoreBackupZip(
   );
   const zipImageIdSet = new Set(validImageMetas.map((m) => m.id));
 
-  if (mode === 'replace') {
-    await db.transaction('rw', db.events, db.circles, db.images, db.eventMaps, async () => {
-      await db.eventMaps.clear();
-      await db.images.clear();
-      await db.circles.clear();
-      await db.events.clear();
-    });
-  }
+  // Capture existing primary keys (strings only) before any writes so replace mode stays non-destructive on error
+  const [prevEventIds, prevCircleIds, prevImageIds] =
+    mode === 'replace'
+      ? await Promise.all([
+          db.events.toCollection().primaryKeys(),
+          db.circles.toCollection().primaryKeys(),
+          db.images.toCollection().primaryKeys(),
+        ])
+      : [[], [], []];
+  const prevImageIdSet = new Set(prevImageIds);
+  const addedNewImageIds: string[] = [];
 
-  // Restore images in chunks to keep mobile peak memory low
+  // Restore images in chunks first; on mid-way failure, roll back only newly added image IDs
   let restoredImagesCount = 0;
-  for (let i = 0; i < validImageMetas.length; i += IMAGE_CHUNK_SIZE) {
-    const slice = validImageMetas.slice(i, i + IMAGE_CHUNK_SIZE);
-    const chunk: OshinagakiImage[] = [];
-    for (const meta of slice) {
-      const fullFile = zip.file(`images/${meta.id}_full`);
-      const thumbFile = zip.file(`images/${meta.id}_thumb`);
-      if (!fullFile || !thumbFile) continue;
-      const [fullBuf, thumbBuf] = await Promise.all([
-        fullFile.async('arraybuffer'),
-        thumbFile.async('arraybuffer'),
-      ]);
-      const fullBlob = new Blob([fullBuf], { type: meta.mimeType });
-      const thumbBlob = new Blob([thumbBuf], { type: meta.mimeType });
-      chunk.push({
-        ...meta,
-        fullBlob,
-        thumbBlob,
-        byteSize: fullBlob.size + thumbBlob.size,
-      });
+  try {
+    for (let i = 0; i < validImageMetas.length; i += IMAGE_CHUNK_SIZE) {
+      const slice = validImageMetas.slice(i, i + IMAGE_CHUNK_SIZE);
+      const chunk: OshinagakiImage[] = [];
+      for (const meta of slice) {
+        const fullFile = zip.file(`images/${meta.id}_full`);
+        const thumbFile = zip.file(`images/${meta.id}_thumb`);
+        if (!fullFile || !thumbFile) continue;
+        const [fullBuf, thumbBuf] = await Promise.all([
+          fullFile.async('arraybuffer'),
+          thumbFile.async('arraybuffer'),
+        ]);
+        const fullBlob = new Blob([fullBuf], { type: meta.mimeType });
+        const thumbBlob = new Blob([thumbBuf], { type: meta.mimeType });
+        chunk.push({
+          ...meta,
+          fullBlob,
+          thumbBlob,
+          byteSize: fullBlob.size + thumbBlob.size,
+        });
+      }
+      if (chunk.length > 0) {
+        await db.images.bulkPut(chunk);
+        for (const img of chunk) {
+          if (!prevImageIdSet.has(img.id)) {
+            addedNewImageIds.push(img.id);
+          }
+        }
+        restoredImagesCount += chunk.length;
+      }
     }
-    if (chunk.length > 0) {
-      await db.images.bulkPut(chunk);
-      restoredImagesCount += chunk.length;
+  } catch (err) {
+    if (addedNewImageIds.length > 0) {
+      await db.images.bulkDelete(addedNewImageIds).catch(() => {});
     }
+    throw err;
   }
 
-  // Restore events & circles; in merge mode preserve local images/memo/collected without orphaning images
-  await db.transaction('rw', db.events, db.circles, async () => {
+  // Final atomic commit: write new events/circles, and in replace mode remove obsolete old IDs
+  await db.transaction('rw', db.events, db.circles, db.images, db.eventMaps, async () => {
     if (manifest.events.length > 0) {
       await db.events.bulkPut(manifest.events);
     }
@@ -144,6 +159,17 @@ export async function restoreBackupZip(
       if (cleanedCircles.length > 0) {
         await db.circles.bulkPut(cleanedCircles);
       }
+
+      const nextEventIdSet = new Set(manifest.events.map((e) => e.id));
+      const nextCircleIdSet = new Set(cleanedCircles.map((c) => c.id));
+      const obsoleteEventIds = prevEventIds.filter((id) => !nextEventIdSet.has(id));
+      const obsoleteCircleIds = prevCircleIds.filter((id) => !nextCircleIdSet.has(id));
+      const obsoleteImageIds = prevImageIds.filter((id) => !zipImageIdSet.has(id));
+
+      if (obsoleteImageIds.length > 0) await db.images.bulkDelete(obsoleteImageIds);
+      if (obsoleteCircleIds.length > 0) await db.circles.bulkDelete(obsoleteCircleIds);
+      if (obsoleteEventIds.length > 0) await db.events.bulkDelete(obsoleteEventIds);
+      await db.eventMaps.clear();
       return;
     }
 

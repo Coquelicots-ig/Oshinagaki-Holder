@@ -46,6 +46,7 @@ export function App() {
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [dataModalTab, setDataModalTab] = useState<DataModalTab | null>(null);
   const [incomingShare, setIncomingShare] = useState<IncomingSharePayload | null>(null);
+  const [insertingSample, setInsertingSample] = useState(false);
 
   const events = useLiveQuery(() => db.events.orderBy('createdAt').reverse().toArray(), []) ?? [];
 
@@ -87,14 +88,19 @@ export function App() {
   );
 
   const allCirclesQuery = useLiveQuery(
-    async (): Promise<CircleRecord[]> =>
+    async () =>
       currentEvent
-        ? db.circles.where('eventId').equals(currentEvent.id).toArray()
-        : [],
+        ? {
+            eventId: currentEvent.id,
+            circles: await db.circles.where('eventId').equals(currentEvent.id).toArray(),
+          }
+        : null,
     [currentEvent?.id]
   );
-  const allCircles = allCirclesQuery ?? [];
-  const circlesLoaded = Boolean(currentEvent) && allCirclesQuery !== undefined;
+  const allCircles =
+    allCirclesQuery?.eventId === currentEvent?.id ? allCirclesQuery.circles : [];
+  const circlesLoaded =
+    Boolean(currentEvent) && allCirclesQuery?.eventId === currentEvent?.id;
 
   const days = currentEvent?.days ?? ['1日目', '2日目', '3日目'];
   const isSingleDay = days.length <= 1;
@@ -182,8 +188,13 @@ export function App() {
   };
 
   const handleInsertSample = async () => {
-    if (!currentEvent) return;
-    await insertSampleData(currentEvent.id);
+    if (!currentEvent || insertingSample) return;
+    setInsertingSample(true);
+    try {
+      await insertSampleData(currentEvent.id);
+    } finally {
+      setInsertingSample(false);
+    }
   };
 
   const handleToggleLock = () => {
@@ -233,6 +244,7 @@ export function App() {
         onAddCircle={() => setEditingCircle(null)}
         onOpenData={(tab = 'csv') => setDataModalTab(tab)}
         onInsertSample={() => void handleInsertSample()}
+        insertingSample={insertingSample}
         onResetFilter={() => setFilter((prev) => ({ ...DEFAULT_FILTER, sort: prev.sort }))}
       />
 
