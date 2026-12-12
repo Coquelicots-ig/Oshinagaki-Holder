@@ -65,7 +65,6 @@ export function DataModal({
   const [storageStats, setStorageStats] = useState<{
     circlesCount: number;
     imagesCount: number;
-    mapsCount: number;
     totalBytes: number;
   } | null>(null);
   const [persistStatus, setPersistStatus] = useState<PersistenceStatus>('unsupported');
@@ -517,8 +516,7 @@ export function DataModal({
                     busy ||
                     (storageStats !== null &&
                       storageStats.circlesCount === 0 &&
-                      storageStats.imagesCount === 0 &&
-                      storageStats.mapsCount === 0)
+                      storageStats.imagesCount === 0)
                   }
                   onClick={() => setConfirmClearEvent(true)}
                   className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 py-2.5 text-xs font-bold text-white transition active:scale-[0.98] hover:bg-rose-500 disabled:opacity-40"

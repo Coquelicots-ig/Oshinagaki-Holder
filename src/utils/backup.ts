@@ -1,78 +1,27 @@
 import { db } from '../db';
-import type { CircleRecord, EventMapImage, EventRecord, OshinagakiImage } from '../types';
+import type { CircleRecord, OshinagakiImage } from '../types';
+import {
+  validateManifest,
+  type BackupImageMeta,
+  type BackupManifest,
+} from './backupManifest';
 
-interface BackupImageMeta {
-  id: string;
-  circleId: string;
-  eventId: string;
-  mimeType: string;
-  width: number;
-  height: number;
-  byteSize?: number;
-  createdAt: number;
-}
-
-interface BackupMapMeta {
-  id: string;
-  eventId: string;
-  name: string;
-  mimeType: string;
-  width: number;
-  height: number;
-  createdAt: number;
-}
-
-interface BackupManifest {
-  version: 1 | 2;
-  exportedAt: number;
-  events: EventRecord[];
-  circles: CircleRecord[];
-  images: BackupImageMeta[];
-  eventMaps?: BackupMapMeta[];
-}
-
-function validateManifest(raw: unknown, mode: 'replace' | 'merge'): BackupManifest {
-  if (!raw || typeof raw !== 'object') {
-    throw new Error('バックアップの manifest.json の形式が不正です。');
-  }
-  const m = raw as Partial<BackupManifest>;
-  if (m.version !== 1 && m.version !== 2) {
-    throw new Error('対応していないバックアップ形式です。');
-  }
-  if (!Array.isArray(m.events) || !Array.isArray(m.circles) || !Array.isArray(m.images)) {
-    throw new Error('バックアップデータが破損しています（events / circles / images が不正）。');
-  }
-  if (mode === 'replace' && m.events.length === 0) {
-    throw new Error('イベントが0件のバックアップでは丸ごと置換できません。');
-  }
-  for (const ev of m.events) {
-    if (!ev || typeof ev.id !== 'string' || !ev.id) {
-      throw new Error('バックアップ内のイベントデータにID欠損があります。');
-    }
-  }
-  for (const c of m.circles) {
-    if (!c || typeof c.id !== 'string' || !c.id || typeof c.eventId !== 'string') {
-      throw new Error('バックアップ内のサークルデータにID欠損があります。');
-    }
-  }
-  return m as BackupManifest;
-}
+export { validateManifest };
 
 export async function exportBackupZip(): Promise<Blob> {
-  const [{ default: JSZip }, events, circles, images] = await Promise.all([
+  const [{ default: JSZip }, events, circles] = await Promise.all([
     import('jszip'),
     db.events.toArray(),
     db.circles.toArray(),
-    db.images.toArray(),
   ]);
 
   const zip = new JSZip();
-  const manifest: BackupManifest = {
-    version: 2,
-    exportedAt: Date.now(),
-    events,
-    circles,
-    images: images.map((img) => ({
+  const imgFolder = zip.folder('images');
+  const imageMetas: BackupImageMeta[] = [];
+
+  // Stream images via cursor to avoid holding all full Blobs in an array simultaneously
+  await db.images.each((img) => {
+    imageMetas.push({
       id: img.id,
       circleId: img.circleId,
       eventId: img.eventId,
@@ -81,22 +30,26 @@ export async function exportBackupZip(): Promise<Blob> {
       height: img.height,
       byteSize: img.byteSize ?? (img.fullBlob?.size ?? 0) + (img.thumbBlob?.size ?? 0),
       createdAt: img.createdAt,
-    })),
-    eventMaps: [],
-  };
-
-  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
-
-  const imgFolder = zip.folder('images');
-  if (imgFolder) {
-    for (const img of images) {
+    });
+    if (imgFolder) {
       imgFolder.file(`${img.id}_full`, img.fullBlob);
       imgFolder.file(`${img.id}_thumb`, img.thumbBlob);
     }
-  }
+  });
 
+  const manifest: BackupManifest = {
+    version: 2,
+    exportedAt: Date.now(),
+    events,
+    circles,
+    images: imageMetas,
+  };
+
+  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
   return zip.generateAsync({ type: 'blob' });
 }
+
+const IMAGE_CHUNK_SIZE = 25;
 
 export async function restoreBackupZip(
   file: Blob,
@@ -105,7 +58,6 @@ export async function restoreBackupZip(
   eventsCount: number;
   circlesCount: number;
   imagesCount: number;
-  mapsCount: number;
 }> {
   const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(file);
@@ -122,54 +74,141 @@ export async function restoreBackupZip(
   }
   const manifest = validateManifest(parsedRaw, mode);
 
-  const restoredImages: OshinagakiImage[] = [];
-  for (const meta of manifest.images) {
-    if (!meta || typeof meta.id !== 'string') continue;
-    const fullFile = zip.file(`images/${meta.id}_full`);
-    const thumbFile = zip.file(`images/${meta.id}_thumb`);
-    if (!fullFile || !thumbFile) continue;
+  // Determine which image IDs actually exist in the ZIP
+  const validImageMetas = manifest.images.filter(
+    (meta): meta is BackupImageMeta =>
+      Boolean(
+        meta &&
+          typeof meta.id === 'string' &&
+          zip.file(`images/${meta.id}_full`) !== null &&
+          zip.file(`images/${meta.id}_thumb`) !== null
+      )
+  );
+  const zipImageIdSet = new Set(validImageMetas.map((m) => m.id));
 
-    const fullBuf = await fullFile.async('arraybuffer');
-    const thumbBuf = await thumbFile.async('arraybuffer');
-    const fullBlob = new Blob([fullBuf], { type: meta.mimeType });
-    const thumbBlob = new Blob([thumbBuf], { type: meta.mimeType });
-    restoredImages.push({
-      ...meta,
-      fullBlob,
-      thumbBlob,
-      byteSize: fullBlob.size + thumbBlob.size,
-    });
-  }
-
-  const restoredMaps: EventMapImage[] = [];
-  for (const meta of Array.isArray(manifest.eventMaps) ? manifest.eventMaps : []) {
-    if (!meta || typeof meta.id !== 'string') continue;
-    const mapFile = zip.file(`maps/${meta.id}`);
-    if (!mapFile) continue;
-    const buf = await mapFile.async('arraybuffer');
-    restoredMaps.push({
-      ...meta,
-      blob: new Blob([buf], { type: meta.mimeType }),
-    });
-  }
-
-  await db.transaction('rw', db.events, db.circles, db.images, db.eventMaps, async () => {
-    if (mode === 'replace') {
+  if (mode === 'replace') {
+    await db.transaction('rw', db.events, db.circles, db.images, db.eventMaps, async () => {
       await db.eventMaps.clear();
       await db.images.clear();
       await db.circles.clear();
       await db.events.clear();
+    });
+  }
+
+  // Restore images in chunks to keep mobile peak memory low
+  let restoredImagesCount = 0;
+  for (let i = 0; i < validImageMetas.length; i += IMAGE_CHUNK_SIZE) {
+    const slice = validImageMetas.slice(i, i + IMAGE_CHUNK_SIZE);
+    const chunk: OshinagakiImage[] = [];
+    for (const meta of slice) {
+      const fullFile = zip.file(`images/${meta.id}_full`);
+      const thumbFile = zip.file(`images/${meta.id}_thumb`);
+      if (!fullFile || !thumbFile) continue;
+      const [fullBuf, thumbBuf] = await Promise.all([
+        fullFile.async('arraybuffer'),
+        thumbFile.async('arraybuffer'),
+      ]);
+      const fullBlob = new Blob([fullBuf], { type: meta.mimeType });
+      const thumbBlob = new Blob([thumbBuf], { type: meta.mimeType });
+      chunk.push({
+        ...meta,
+        fullBlob,
+        thumbBlob,
+        byteSize: fullBlob.size + thumbBlob.size,
+      });
     }
-    if (manifest.events.length > 0) await db.events.bulkPut(manifest.events);
-    if (manifest.circles.length > 0) await db.circles.bulkPut(manifest.circles);
-    if (restoredImages.length > 0) await db.images.bulkPut(restoredImages);
-    if (restoredMaps.length > 0) await db.eventMaps.bulkPut(restoredMaps);
+    if (chunk.length > 0) {
+      await db.images.bulkPut(chunk);
+      restoredImagesCount += chunk.length;
+    }
+  }
+
+  // Restore events & circles; in merge mode preserve local images/memo/collected without orphaning images
+  await db.transaction('rw', db.events, db.circles, async () => {
+    if (manifest.events.length > 0) {
+      await db.events.bulkPut(manifest.events);
+    }
+
+    if (mode === 'replace') {
+      const cleanedCircles = manifest.circles.map((c) => {
+        const validIds = c.imageIds.filter((id) => zipImageIdSet.has(id));
+        return {
+          ...c,
+          imageIds: validIds,
+          oshinagakiStatus:
+            validIds.length === 0 && c.oshinagakiStatus === 'has_menu'
+              ? 'waiting'
+              : c.oshinagakiStatus,
+        };
+      });
+      if (cleanedCircles.length > 0) {
+        await db.circles.bulkPut(cleanedCircles);
+      }
+      return;
+    }
+
+    // Merge mode: combine imageIds (deduplicated) and memo, keep newer/collected safely
+    const existingList = await db.circles.bulkGet(manifest.circles.map((c) => c.id));
+    const mergedCircles: CircleRecord[] = manifest.circles.map((incoming, idx) => {
+      const incomingValidIds = incoming.imageIds.filter((id) => zipImageIdSet.has(id));
+      const existing = existingList[idx];
+      if (!existing) {
+        return {
+          ...incoming,
+          imageIds: incomingValidIds,
+          oshinagakiStatus:
+            incomingValidIds.length === 0 && incoming.oshinagakiStatus === 'has_menu'
+              ? 'waiting'
+              : incoming.oshinagakiStatus,
+        };
+      }
+
+      const incomingIsNewer = incoming.updatedAt > existing.updatedAt;
+      const mergedImageIds = Array.from(
+        new Set(
+          incomingIsNewer
+            ? [...incomingValidIds, ...existing.imageIds]
+            : [...existing.imageIds, ...incomingValidIds]
+        )
+      );
+      const mergedMemo = !existing.memo
+        ? incoming.memo
+        : !incoming.memo || existing.memo.includes(incoming.memo)
+          ? existing.memo
+          : `${existing.memo}\n${incoming.memo}`;
+
+      const primary = incomingIsNewer ? incoming : existing;
+      const fallback = incomingIsNewer ? existing : incoming;
+      return {
+        ...primary,
+        name: primary.name || fallback.name,
+        author: primary.author || fallback.author,
+        area: primary.area || fallback.area,
+        block: primary.block || fallback.block,
+        space: primary.space || fallback.space,
+        sourceUrl: primary.sourceUrl || fallback.sourceUrl,
+        snsUrl: primary.snsUrl || fallback.snsUrl,
+        budget: primary.budget > 0 ? primary.budget : fallback.budget,
+        collected: existing.collected || incoming.collected,
+        hasMailOrder: Boolean(existing.hasMailOrder || incoming.hasMailOrder),
+        memo: mergedMemo,
+        imageIds: mergedImageIds,
+        oshinagakiStatus:
+          mergedImageIds.length === 0 && primary.oshinagakiStatus === 'has_menu'
+            ? 'waiting'
+            : primary.oshinagakiStatus,
+        updatedAt: Math.max(existing.updatedAt, incoming.updatedAt),
+      };
+    });
+
+    if (mergedCircles.length > 0) {
+      await db.circles.bulkPut(mergedCircles);
+    }
   });
 
   return {
     eventsCount: manifest.events.length,
     circlesCount: manifest.circles.length,
-    imagesCount: restoredImages.length,
-    mapsCount: restoredMaps.length,
+    imagesCount: restoredImagesCount,
   };
 }

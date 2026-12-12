@@ -204,12 +204,12 @@ export function parseCirclesFromCsv(text: string): {
   return { format: 'generic', circles };
 }
 
-export function buildCircleRecordsFromCsv(
-  parsed: ParsedCsvCircle[],
-  eventId: string
-): CircleRecord[] {
-  const now = Date.now();
-  return parsed.map((p, idx) => ({
+function createCircleRecordFromCsv(
+  p: ParsedCsvCircle,
+  eventId: string,
+  timestamp: number
+): CircleRecord {
+  return {
     id: createId(),
     eventId,
     name: p.name,
@@ -221,17 +221,22 @@ export function buildCircleRecordsFromCsv(
     oshinagakiStatus: 'waiting',
     priority: p.priority,
     collected: false,
-    assigneeType: 'self',
-    assigneeNote: '',
     budget: p.budget,
-    spent: 0,
     memo: p.memo,
     sourceUrl: '',
     snsUrl: p.snsUrl,
     imageIds: [],
-    createdAt: now + idx,
-    updatedAt: now + idx,
-  }));
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+export function buildCircleRecordsFromCsv(
+  parsed: ParsedCsvCircle[],
+  eventId: string
+): CircleRecord[] {
+  const now = Date.now();
+  return parsed.map((p, idx) => createCircleRecordFromCsv(p, eventId, now + idx));
 }
 
 function normKey(s: string): string {
@@ -316,29 +321,7 @@ export function buildCsvMergePlan(
         updatedAt: now + idx,
       });
     } else {
-      toInsert.push({
-        id: createId(),
-        eventId,
-        name: p.name,
-        author: p.author,
-        day: p.day,
-        area: p.area,
-        block: p.block,
-        space: p.space,
-        oshinagakiStatus: 'waiting',
-        priority: p.priority,
-        collected: false,
-        assigneeType: 'self',
-        assigneeNote: '',
-        budget: p.budget,
-        spent: 0,
-        memo: p.memo,
-        sourceUrl: '',
-        snsUrl: p.snsUrl,
-        imageIds: [],
-        createdAt: now + idx,
-        updatedAt: now + idx,
-      });
+      toInsert.push(createCircleRecordFromCsv(p, eventId, now + idx));
     }
   }
 

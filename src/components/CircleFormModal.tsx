@@ -120,6 +120,7 @@ export function CircleFormModal({
   const [compressing, setCompressing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Load existing images when editing
   useEffect(() => {
@@ -144,25 +145,37 @@ export function CircleFormModal({
   const handleAddFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
     if (files.length === 0) return;
-    const hadNoImages = images.length === 0;
+    setFormError(null);
     setCompressing(true);
     try {
       const added: PendingImage[] = [];
+      let failedCount = 0;
       for (const file of files) {
-        const compressed = await compressOshinagakiImage(file);
-        added.push({
-          id: createId(),
-          isNew: true,
-          thumbBlob: compressed.thumbBlob,
-          fullBlob: compressed.fullBlob,
-          mimeType: compressed.mimeType,
-          width: compressed.width,
-          height: compressed.height,
-        });
+        try {
+          const compressed = await compressOshinagakiImage(file);
+          added.push({
+            id: createId(),
+            isNew: true,
+            thumbBlob: compressed.thumbBlob,
+            fullBlob: compressed.fullBlob,
+            mimeType: compressed.mimeType,
+            width: compressed.width,
+            height: compressed.height,
+          });
+        } catch {
+          failedCount += 1;
+        }
       }
-      setImages((prev) => [...prev, ...added]);
-      if (hadNoImages && oshinagakiStatus === 'none') {
-        setOshinagakiStatus('has_menu');
+      if (added.length > 0) {
+        setImages((prev) => [...added, ...prev]);
+        if (oshinagakiStatus === 'waiting' || oshinagakiStatus === 'none') {
+          setOshinagakiStatus('has_menu');
+        }
+      }
+      if (failedCount > 0) {
+        setFormError(
+          `${failedCount}枚の画像を読み込めませんでした（破損または非対応形式の可能性があります）。`
+        );
       }
     } finally {
       setCompressing(false);
@@ -218,6 +231,7 @@ export function CircleFormModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || saving) return;
+    setFormError(null);
     setSaving(true);
     try {
       const now = Date.now();
@@ -241,10 +255,7 @@ export function CircleFormModal({
         priority,
         collected,
         hasMailOrder,
-        assigneeType: initialCircle?.assigneeType ?? 'self',
-        assigneeNote: initialCircle?.assigneeNote ?? '',
         budget: parsedBudget,
-        spent: collected ? parsedBudget : 0,
         memo: memo.trim(),
         sourceUrl: sourceUrl.trim(),
         snsUrl: snsUrl.trim(),
@@ -279,6 +290,17 @@ export function CircleFormModal({
       });
 
       onClose();
+    } catch (err) {
+      const isQuota =
+        err instanceof DOMException &&
+        (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+      setFormError(
+        isQuota
+          ? '端末の保存容量が不足しています。不要なイベントデータを削除してから再度お試しください。'
+          : err instanceof Error
+            ? `保存に失敗しました: ${err.message}`
+            : '保存に失敗しました。'
+      );
     } finally {
       setSaving(false);
     }
@@ -286,8 +308,13 @@ export function CircleFormModal({
 
   const handleDelete = async () => {
     if (!initialCircle) return;
-    await deleteCircleWithImages(initialCircle.id);
-    onClose();
+    setFormError(null);
+    try {
+      await deleteCircleWithImages(initialCircle.id);
+      onClose();
+    } catch (err) {
+      setFormError(err instanceof Error ? `削除に失敗しました: ${err.message}` : '削除に失敗しました。');
+    }
   };
 
   const safeSourceUrl = toSafeHttpUrl(sourceUrl);
@@ -329,6 +356,11 @@ export function CircleFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          {formError && (
+            <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 ring-1 ring-rose-200">
+              {formError}
+            </div>
+          )}
           {/* Oshinagaki Images section (top priority for fast addition!) */}
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
             <div className="flex items-center justify-between">

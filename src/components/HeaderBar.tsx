@@ -32,7 +32,7 @@ export function HeaderBar({
   const waitingCount = circles.filter((c) => c.oshinagakiStatus === 'waiting').length;
 
   return (
-    <header className="sticky top-0 z-30 bg-slate-900 text-white shadow-sm safe-top">
+    <header className="bg-slate-900 text-white shadow-sm safe-top">
       <div className="mx-auto max-w-6xl px-3 pt-2.5 pb-2">
         <div className="flex items-center justify-between gap-2">
           <button

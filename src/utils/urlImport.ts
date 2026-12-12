@@ -52,7 +52,7 @@ function toHalfWidth(str: string): string {
 }
 
 export function extractUrlsFromInput(raw: string): string[] {
-  const matches = raw.match(/https?:\/\/[^\s"'<>）)］\]」』、。]+/g) ?? [];
+  const matches = raw.match(/https?:\/\/[^\s"'<>）)］\]」』,、。]+/g) ?? [];
   const seen = new Set<string>();
   const result: string[] = [];
   for (const m of matches) {
@@ -138,25 +138,39 @@ export function extractSpaceHintsFromSources(
   return merged;
 }
 
+function extractHandlesFromCircle(c: CircleRecord): string[] {
+  const handles = new Set<string>();
+  for (const url of [c.snsUrl, c.sourceUrl]) {
+    if (!url) continue;
+    const xm = url.match(/(?:x\.com|twitter\.com)\/([A-Za-z0-9_]+)(?:[/?#]|$)/i);
+    if (xm) handles.add(xm[1].toLowerCase());
+    const bm = url.match(/bsky\.app\/profile\/([^/?#\s]+)(?:[/?#]|$)/i);
+    if (bm) handles.add(bm[1].toLowerCase());
+  }
+  const authorAt = c.author.match(/^@([A-Za-z0-9_.-]+)$/);
+  if (authorAt) handles.add(authorAt[1].toLowerCase());
+  return Array.from(handles);
+}
+
+function stripHandleSuffix(name: string): string {
+  return name.split(/[@＠|｜/／]/)[0].trim().toLowerCase();
+}
+
 export function suggestMatchingCircle(
   item: Pick<FetchedUrlItem, 'screenName' | 'authorName' | 'hint'>,
   existingCircles: CircleRecord[]
 ): string | null {
-  const screenLower = item.screenName.toLowerCase();
+  const screenLower = item.screenName.trim().toLowerCase();
 
+  // 1. Exact handle match against extracted X / Bluesky handles
   if (screenLower) {
-    const byHandle = existingCircles.find((c) => {
-      const urls = `${c.snsUrl} ${c.sourceUrl}`.toLowerCase();
-      return (
-        urls.includes(`x.com/${screenLower}`) ||
-        urls.includes(`twitter.com/${screenLower}`) ||
-        urls.includes(`bsky.app/profile/${screenLower}`) ||
-        urls.includes(`@${screenLower}`)
-      );
-    });
+    const byHandle = existingCircles.find((c) =>
+      extractHandlesFromCircle(c).includes(screenLower)
+    );
     if (byHandle) return byHandle.id;
   }
 
+  // 2. Match by extracted block + space (+ area/day when present)
   if (item.hint.block && item.hint.space) {
     const targetBlock = item.hint.block.toLowerCase();
     const targetSpace = item.hint.space.toLowerCase();
@@ -183,20 +197,40 @@ export function suggestMatchingCircle(
     if (bySpace) return bySpace.id;
   }
 
-  const authorClean = item.authorName.trim().toLowerCase();
-  if (authorClean.length >= 2) {
+  // 3. Exact base name match (after stripping @ / ＠ space suffix)
+  const authorBase = stripHandleSuffix(item.authorName);
+  if (authorBase.length >= 2) {
     const byName = existingCircles.find((c) => {
-      const cName = c.name.trim().toLowerCase();
-      const cAuthor = c.author.trim().toLowerCase();
-      return (
-        (cAuthor && (cAuthor === authorClean || authorClean.includes(cAuthor))) ||
-        (cName && authorClean.includes(cName))
-      );
+      const cName = stripHandleSuffix(c.name);
+      const cAuthor = stripHandleSuffix(c.author);
+      return (cAuthor && cAuthor === authorBase) || (cName && cName === authorBase);
     });
     if (byName) return byName.id;
   }
 
   return null;
+}
+
+function makeErrorItem(
+  id: string,
+  inputUrl: string,
+  error: string,
+  partial: Partial<FetchedUrlItem> = {}
+): FetchedUrlItem {
+  return {
+    id,
+    inputUrl,
+    status: 'error',
+    error,
+    sourceUrl: partial.sourceUrl ?? inputUrl,
+    snsUrl: partial.snsUrl ?? '',
+    authorName: partial.authorName ?? '',
+    screenName: partial.screenName ?? '',
+    text: partial.text ?? '',
+    photoUrls: [],
+    hint: partial.hint ?? {},
+    suggestedCircleId: null,
+  };
 }
 
 interface FxTwitterPhoto {
@@ -263,37 +297,18 @@ async function fetchBlueskyPost(
         { signal: AbortSignal.timeout(10000) }
       );
       if (!resolveRes.ok) {
-        return {
+        return makeErrorItem(
           id,
           inputUrl,
-          status: 'error',
-          error: `Blueskyアカウントを解決できませんでした（HTTP ${resolveRes.status}）`,
-          sourceUrl: inputUrl,
-          snsUrl: '',
-          authorName: '',
-          screenName: rawActor,
-          text: '',
-          photoUrls: [],
-          hint: {},
-          suggestedCircleId: null,
-        };
+          `Blueskyアカウントを解決できませんでした（HTTP ${resolveRes.status}）`,
+          { screenName: rawActor }
+        );
       }
       const resolved = (await resolveRes.json()) as { did?: string };
       if (!resolved.did) {
-        return {
-          id,
-          inputUrl,
-          status: 'error',
-          error: 'BlueskyアカウントIDを取得できませんでした。',
-          sourceUrl: inputUrl,
-          snsUrl: '',
-          authorName: '',
+        return makeErrorItem(id, inputUrl, 'BlueskyアカウントIDを取得できませんでした。', {
           screenName: rawActor,
-          text: '',
-          photoUrls: [],
-          hint: {},
-          suggestedCircleId: null,
-        };
+        });
       }
       did = resolved.did;
     }
@@ -304,39 +319,20 @@ async function fetchBlueskyPost(
       { signal: AbortSignal.timeout(10000) }
     );
     if (!threadRes.ok) {
-      return {
+      return makeErrorItem(
         id,
         inputUrl,
-        status: 'error',
-        error: `Blueskyポストを取得できませんでした（HTTP ${threadRes.status}）`,
-        sourceUrl: inputUrl,
-        snsUrl: '',
-        authorName: '',
-        screenName: rawActor,
-        text: '',
-        photoUrls: [],
-        hint: {},
-        suggestedCircleId: null,
-      };
+        `Blueskyポストを取得できませんでした（HTTP ${threadRes.status}）`,
+        { screenName: rawActor }
+      );
     }
 
     const data = (await threadRes.json()) as BlueskyThreadResponse;
     const post = data.thread?.post;
     if (!post) {
-      return {
-        id,
-        inputUrl,
-        status: 'error',
-        error: 'Blueskyポストの内容を取得できませんでした。',
-        sourceUrl: inputUrl,
-        snsUrl: '',
-        authorName: '',
+      return makeErrorItem(id, inputUrl, 'Blueskyポストの内容を取得できませんでした。', {
         screenName: rawActor,
-        text: '',
-        photoUrls: [],
-        hint: {},
-        suggestedCircleId: null,
-      };
+      });
     }
 
     const rawImages = post.embed?.images ?? post.embed?.media?.images ?? [];
@@ -352,20 +348,14 @@ async function fetchBlueskyPost(
     const hint = extractSpaceHintsFromSources([text, authorName], eventAreas, eventDays);
 
     if (photoUrls.length === 0) {
-      return {
-        id,
-        inputUrl,
-        status: 'error',
-        error: 'このポストには画像が添付されていません。',
+      return makeErrorItem(id, inputUrl, 'このポストには画像が添付されていません。', {
         sourceUrl,
         snsUrl,
         authorName,
         screenName: handle,
         text,
-        photoUrls: [],
         hint,
-        suggestedCircleId: null,
-      };
+      });
     }
 
     const suggestedCircleId = suggestMatchingCircle(
@@ -387,23 +377,14 @@ async function fetchBlueskyPost(
       suggestedCircleId,
     };
   } catch (err) {
-    return {
+    return makeErrorItem(
       id,
       inputUrl,
-      status: 'error',
-      error:
-        err instanceof Error
-          ? `通信エラー: ${err.message}`
-          : 'Blueskyポスト取得中に通信エラーが発生しました。',
-      sourceUrl: inputUrl,
-      snsUrl: '',
-      authorName: '',
-      screenName: rawActor,
-      text: '',
-      photoUrls: [],
-      hint: {},
-      suggestedCircleId: null,
-    };
+      err instanceof Error
+        ? `通信エラー: ${err.message}`
+        : 'Blueskyポスト取得中に通信エラーが発生しました。',
+      { screenName: rawActor }
+    );
   }
 }
 
@@ -431,7 +412,6 @@ export async function fetchOshinagakiFromUrl(
     };
   }
 
-  // Case 2: Bluesky post URL via official public AppView API
   const bskyMatch = inputUrl.match(BSKY_POST_RE);
   if (bskyMatch) {
     return fetchBlueskyPost(
@@ -445,23 +425,13 @@ export async function fetchOshinagakiFromUrl(
     );
   }
 
-  // Case 3: X / Twitter status URL via FxTwitter API
   const xMatch = inputUrl.match(X_STATUS_RE);
   if (!xMatch) {
-    return {
+    return makeErrorItem(
       id,
       inputUrl,
-      status: 'error',
-      error: 'X・BlueskyのポストURLまたは画像直リンク以外は非対応です。',
-      sourceUrl: inputUrl,
-      snsUrl: '',
-      authorName: '',
-      screenName: '',
-      text: '',
-      photoUrls: [],
-      hint: {},
-      suggestedCircleId: null,
-    };
+      'X・BlueskyのポストURLまたは画像直リンク以外は非対応です。'
+    );
   }
 
   const [, rawUser, tweetId] = xMatch;
@@ -470,39 +440,20 @@ export async function fetchOshinagakiFromUrl(
   try {
     const res = await fetch(apiUrl, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) {
-      return {
+      return makeErrorItem(
         id,
         inputUrl,
-        status: 'error',
-        error: `ポストを取得できませんでした（HTTP ${res.status} / 非公開・削除済の可能性）`,
-        sourceUrl: inputUrl,
-        snsUrl: '',
-        authorName: '',
-        screenName: rawUser,
-        text: '',
-        photoUrls: [],
-        hint: {},
-        suggestedCircleId: null,
-      };
+        `ポストを取得できませんでした（HTTP ${res.status} / 非公開・削除済の可能性）`,
+        { screenName: rawUser }
+      );
     }
 
     const data = (await res.json()) as FxTwitterResponse;
     const tweet = data.tweet;
     if (!tweet) {
-      return {
-        id,
-        inputUrl,
-        status: 'error',
-        error: 'ポストの内容を取得できませんでした。',
-        sourceUrl: inputUrl,
-        snsUrl: '',
-        authorName: '',
+      return makeErrorItem(id, inputUrl, 'ポストの内容を取得できませんでした。', {
         screenName: rawUser,
-        text: '',
-        photoUrls: [],
-        hint: {},
-        suggestedCircleId: null,
-      };
+      });
     }
 
     const photosFromPhotos = (tweet.media?.photos ?? [])
@@ -518,24 +469,17 @@ export async function fetchOshinagakiFromUrl(
     const text = tweet.text ?? '';
     const sourceUrl = `https://x.com/${screenName}/status/${tweetId}`;
     const snsUrl = `https://x.com/${screenName}`;
-    // Check both tweet text and X display name (many creators put space code at end of handle name)
     const hint = extractSpaceHintsFromSources([text, authorName], eventAreas, eventDays);
 
     if (photoUrls.length === 0) {
-      return {
-        id,
-        inputUrl,
-        status: 'error',
-        error: 'このポストには画像が添付されていません。',
+      return makeErrorItem(id, inputUrl, 'このポストには画像が添付されていません。', {
         sourceUrl,
         snsUrl,
         authorName,
         screenName,
         text,
-        photoUrls: [],
         hint,
-        suggestedCircleId: null,
-      };
+      });
     }
 
     const suggestedCircleId = suggestMatchingCircle(
@@ -557,23 +501,14 @@ export async function fetchOshinagakiFromUrl(
       suggestedCircleId,
     };
   } catch (err) {
-    return {
+    return makeErrorItem(
       id,
       inputUrl,
-      status: 'error',
-      error:
-        err instanceof Error
-          ? `通信エラー: ${err.message}`
-          : 'ポスト取得中に通信エラーが発生しました。',
-      sourceUrl: inputUrl,
-      snsUrl: '',
-      authorName: '',
-      screenName: rawUser,
-      text: '',
-      photoUrls: [],
-      hint: {},
-      suggestedCircleId: null,
-    };
+      err instanceof Error
+        ? `通信エラー: ${err.message}`
+        : 'ポスト取得中に通信エラーが発生しました。',
+      { screenName: rawUser }
+    );
   }
 }
 

@@ -1,6 +1,5 @@
 export type OshinagakiStatus = 'has_menu' | 'waiting' | 'none';
 export type Priority = 'high' | 'medium' | 'low';
-export type AssigneeType = 'self' | 'errand';
 export type SortMode = 'space' | 'priority' | 'updated' | 'name';
 
 export interface EventRecord {
@@ -25,17 +24,11 @@ export interface CircleRecord {
   priority: Priority;
   collected: boolean;
   hasMailOrder?: boolean;
-  assigneeType: AssigneeType;
-  assigneeNote: string;
   budget: number;
-  spent: number;
   memo: string;
   sourceUrl: string;
   snsUrl: string;
   imageIds: string[];
-  mapId?: string;
-  mapX?: number; // 0..100 (%)
-  mapY?: number; // 0..100 (%)
   createdAt: number;
   updatedAt: number;
 }
@@ -46,18 +39,6 @@ export interface OshinagakiImage {
   eventId: string;
   fullBlob: Blob;
   thumbBlob: Blob;
-  mimeType: string;
-  width: number;
-  height: number;
-  byteSize?: number;
-  createdAt: number;
-}
-
-export interface EventMapImage {
-  id: string;
-  eventId: string;
-  name: string;
-  blob: Blob;
   mimeType: string;
   width: number;
   height: number;

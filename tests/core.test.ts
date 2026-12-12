@@ -10,6 +10,7 @@ import {
 } from '../src/utils/urlImport.ts';
 import { compareBySpace, formatSpaceLabel } from '../src/utils/spaceSort.ts';
 import { buildCsvMergePlan, parseCsvRows, parseCirclesFromCsv } from '../src/utils/csvImport.ts';
+import { validateManifest } from '../src/utils/backupManifest.ts';
 import type { CircleRecord } from '../src/types.ts';
 
 function makeCircle(overrides: Partial<CircleRecord> = {}): CircleRecord {
@@ -25,10 +26,7 @@ function makeCircle(overrides: Partial<CircleRecord> = {}): CircleRecord {
     oshinagakiStatus: 'waiting',
     priority: 'medium',
     collected: false,
-    assigneeType: 'self',
-    assigneeNote: '',
     budget: 1000,
-    spent: 0,
     memo: '',
     sourceUrl: '',
     snsUrl: '',
@@ -76,21 +74,37 @@ test('extractSpaceHints and extractSpaceHintsFromSources parse tweet text and X 
   assert.equal(h3.space, '12b');
 });
 
-test('extractUrlsFromInput deduplicates and trims trailing punctuation', () => {
+test('extractUrlsFromInput splits comma-separated URLs and deduplicates', () => {
   const urls = extractUrlsFromInput(
-    'https://x.com/a/status/1、https://x.com/b/status/2! https://x.com/a/status/1'
+    'https://x.com/a/status/1,https://x.com/b/status/2、https://x.com/a/status/1!'
   );
   assert.deepEqual(urls, ['https://x.com/a/status/1', 'https://x.com/b/status/2']);
 });
 
-test('suggestMatchingCircle matches by X handle or space', () => {
+test('suggestMatchingCircle uses exact handle/name matching to avoid false positives', () => {
   const circles = [
-    makeCircle({ id: 'c-handle', snsUrl: 'https://x.com/star_artist', block: 'B', space: '02b' }),
+    makeCircle({ id: 'c-handle', snsUrl: 'https://x.com/aoi_illust', name: '茶房', block: 'B', space: '02b' }),
     makeCircle({ id: 'c-space', name: '別名', block: 'C', space: '10a', area: '東' }),
   ];
 
+  // Prefix handle "aoi" must NOT match "aoi_illust"
   assert.equal(
-    suggestMatchingCircle({ screenName: 'star_artist', authorName: '', hint: {} }, circles),
+    suggestMatchingCircle({ screenName: 'aoi', authorName: '', hint: {} }, circles),
+    null
+  );
+  // Exact handle matches
+  assert.equal(
+    suggestMatchingCircle({ screenName: 'aoi_illust', authorName: '', hint: {} }, circles),
+    'c-handle'
+  );
+  // Substring name "抹茶房＠東A01a" must NOT match "茶房"
+  assert.equal(
+    suggestMatchingCircle({ screenName: '', authorName: '抹茶房＠東A01a', hint: {} }, circles),
+    null
+  );
+  // Exact base name after stripping ＠ suffix matches
+  assert.equal(
+    suggestMatchingCircle({ screenName: '', authorName: '茶房＠東B02b', hint: {} }, circles),
     'c-handle'
   );
   assert.equal(
@@ -188,4 +202,27 @@ test('buildCsvMergePlan preserves user memo and images when merging existing cir
   assert.equal(plan.toUpdate[0].memo, '先着ノベルティ狙い！\nCSV備考');
   assert.deepEqual(plan.toUpdate[0].imageIds, ['img-1']);
   assert.equal(plan.toUpdate[0].collected, true);
+});
+
+test('validateManifest rejects corrupted manifests and normalizes missing fields', () => {
+  assert.throws(() => validateManifest(null, 'replace'));
+  assert.throws(() => validateManifest({ version: 99, events: [], circles: [], images: [] }, 'replace'));
+  assert.throws(() => validateManifest({ version: 2, events: [], circles: [], images: [] }, 'replace'));
+  assert.throws(() =>
+    validateManifest({ version: 2, events: [{ id: '' }], circles: [], images: [] }, 'merge')
+  );
+
+  const valid = validateManifest(
+    {
+      version: 2,
+      events: [{ id: 'ev-1', name: 'C109' }],
+      circles: [{ id: 'c-1', eventId: 'ev-1' }],
+      images: [],
+    },
+    'replace'
+  );
+  assert.deepEqual(valid.events[0].days, ['1日目']);
+  assert.equal(valid.circles[0].name, '名称未設定');
+  assert.deepEqual(valid.circles[0].imageIds, []);
+  assert.equal(valid.circles[0].oshinagakiStatus, 'waiting');
 });

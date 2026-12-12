@@ -113,6 +113,7 @@ export function UrlBatchImportSection({
     let updatedCount = 0;
     let totalImages = 0;
     const failedUrls: string[] = [];
+    const succeededIds = new Set<string>();
 
     try {
       for (let i = 0; i < selectedRows.length; i++) {
@@ -175,10 +176,7 @@ export function UrlBatchImportSection({
               oshinagakiStatus: importStatus,
               priority: 'medium',
               collected: false,
-              assigneeType: 'self',
-              assigneeNote: '',
               budget: 0,
-              spent: 0,
               memo: row.item.text.slice(0, 180),
               sourceUrl: row.item.sourceUrl,
               snsUrl: row.item.snsUrl,
@@ -190,16 +188,27 @@ export function UrlBatchImportSection({
             createdCount++;
           }
         });
+        succeededIds.add(row.item.id);
+      }
+
+      if (createdCount === 0 && updatedCount === 0) {
+        setError(
+          '画像をダウンロードできなかったため保存できませんでした（CORS非対応の外部画像や通信エラーの可能性があります）。入力内容は保持しています。'
+        );
+        return;
       }
 
       const summaryParts = [];
       if (updatedCount > 0) summaryParts.push(`既存${updatedCount}件に紐づけ`);
       if (createdCount > 0) summaryParts.push(`新規${createdCount}件を作成`);
       const warnText =
-        failedUrls.length > 0 ? `（一部画像 ${failedUrls.length}件は取得失敗）` : '';
+        failedUrls.length > 0 ? `（一部画像 ${failedUrls.length}件は取得失敗・未保存分は下に残しています）` : '';
 
-      setRawText('');
-      setRows([]);
+      const remaining = rows.filter((r) => !succeededIds.has(r.item.id));
+      setRows(remaining);
+      if (remaining.length === 0) {
+        setRawText('');
+      }
       onCompleted(
         `${summaryParts.join('・')}、計${totalImages}枚の画像を「${eventName}」に保存しました。${warnText}`
       );
@@ -395,35 +404,53 @@ export function UrlBatchImportSection({
                       </select>
 
                       {!row.targetCircleId && (
-                        <div className="grid grid-cols-12 gap-1">
-                          <input
-                            type="text"
-                            value={row.circleName}
-                            onChange={(e) => updateRow(idx, { circleName: e.target.value })}
-                            placeholder="サークル名"
-                            className="col-span-5 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
-                          />
-                          <input
-                            type="text"
-                            value={row.area}
-                            onChange={(e) => updateRow(idx, { area: e.target.value })}
-                            placeholder="地区"
-                            className="col-span-2 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
-                          />
-                          <input
-                            type="text"
-                            value={row.block}
-                            onChange={(e) => updateRow(idx, { block: e.target.value })}
-                            placeholder="ブロック"
-                            className="col-span-2 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
-                          />
-                          <input
-                            type="text"
-                            value={row.space}
-                            onChange={(e) => updateRow(idx, { space: e.target.value })}
-                            placeholder="スペース"
-                            className="col-span-3 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
-                          />
+                        <div className="space-y-1">
+                          <div className="flex gap-1">
+                            {days.length > 1 && (
+                              <select
+                                value={row.day}
+                                onChange={(e) => updateRow(idx, { day: e.target.value })}
+                                aria-label="日程"
+                                className="rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px]"
+                              >
+                                {days.map((d) => (
+                                  <option key={d} value={d}>
+                                    {d}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <input
+                              type="text"
+                              value={row.circleName}
+                              onChange={(e) => updateRow(idx, { circleName: e.target.value })}
+                              placeholder="サークル名"
+                              className="min-w-0 flex-1 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
+                            />
+                          </div>
+                          <div className="grid grid-cols-12 gap-1">
+                            <input
+                              type="text"
+                              value={row.area}
+                              onChange={(e) => updateRow(idx, { area: e.target.value })}
+                              placeholder="地区"
+                              className="col-span-4 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
+                            />
+                            <input
+                              type="text"
+                              value={row.block}
+                              onChange={(e) => updateRow(idx, { block: e.target.value })}
+                              placeholder="ブロック"
+                              className="col-span-4 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
+                            />
+                            <input
+                              type="text"
+                              value={row.space}
+                              onChange={(e) => updateRow(idx, { space: e.target.value })}
+                              placeholder="スペース"
+                              className="col-span-4 rounded border border-slate-300 px-1.5 py-1 text-[11px]"
+                            />
+                          </div>
                         </div>
                       )}
                     </div>

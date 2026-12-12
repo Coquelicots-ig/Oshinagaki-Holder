@@ -1,11 +1,12 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { CircleRecord, EventMapImage, EventRecord, OshinagakiImage } from './types';
+import type { CircleRecord, EventRecord, OshinagakiImage } from './types';
 
 class OshinagakiDB extends Dexie {
   events!: EntityTable<EventRecord, 'id'>;
   circles!: EntityTable<CircleRecord, 'id'>;
   images!: EntityTable<OshinagakiImage, 'id'>;
-  eventMaps!: EntityTable<EventMapImage, 'id'>;
+  /** Legacy table kept for IndexedDB v2 schema compatibility */
+  eventMaps!: EntityTable<{ id: string; eventId: string }, 'id'>;
 
   constructor() {
     super('ComiketOshinagakiDB');
@@ -97,20 +98,18 @@ export async function deleteCircleWithImages(circleId: string): Promise<void> {
 export async function clearEventCircles(eventId: string): Promise<{
   deletedCircles: number;
   deletedImages: number;
-  deletedMaps: number;
 }> {
   return db.transaction('rw', db.circles, db.images, db.eventMaps, async () => {
     const deletedImages = await db.images.where('eventId').equals(eventId).delete();
     const deletedCircles = await db.circles.where('eventId').equals(eventId).delete();
-    const deletedMaps = await db.eventMaps.where('eventId').equals(eventId).delete();
-    return { deletedCircles, deletedImages, deletedMaps };
+    await db.eventMaps.where('eventId').equals(eventId).delete();
+    return { deletedCircles, deletedImages };
   });
 }
 
 export async function getEventStorageStats(eventId: string): Promise<{
   circlesCount: number;
   imagesCount: number;
-  mapsCount: number;
   totalBytes: number;
 }> {
   const circlesCount = await db.circles.where('eventId').equals(eventId).count();
@@ -127,7 +126,6 @@ export async function getEventStorageStats(eventId: string): Promise<{
   return {
     circlesCount,
     imagesCount,
-    mapsCount: 0,
     totalBytes,
   };
 }

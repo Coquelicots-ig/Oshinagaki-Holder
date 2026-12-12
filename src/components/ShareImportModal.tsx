@@ -182,7 +182,10 @@ export function ShareImportModal({
         for (let i = 0; i < fetched.photoUrls.length; i++) {
           try {
             const blob = await downloadImageBlob(fetched.photoUrls[i]);
-            if (cancelled) return;
+            if (cancelled) {
+              downloaded.forEach((d) => URL.revokeObjectURL(d.previewUrl));
+              return;
+            }
             const f = new File([blob], `shared-post-${i + 1}.jpg`, {
               type: blob.type || 'image/jpeg',
             });
@@ -191,7 +194,11 @@ export function ShareImportModal({
             // Skip individual failed image
           }
         }
-        if (!cancelled && downloaded.length > 0) {
+        if (cancelled) {
+          downloaded.forEach((d) => URL.revokeObjectURL(d.previewUrl));
+          return;
+        }
+        if (downloaded.length > 0) {
           setFiles((prev) => [...prev, ...downloaded]);
           setOshinagakiStatus('has_menu');
         }
@@ -281,10 +288,7 @@ export function ShareImportModal({
           oshinagakiStatus: imageIds.length > 0 ? oshinagakiStatus : 'waiting',
           priority,
           collected: false,
-          assigneeType: 'self',
-          assigneeNote: '',
           budget: 0,
-          spent: 0,
           memo: memo.trim(),
           sourceUrl: sourceUrl.trim(),
           snsUrl: snsUrl.trim(),

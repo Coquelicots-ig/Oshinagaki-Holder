@@ -16,12 +16,13 @@ import type { CircleRecord } from '../types';
 import { formatSpaceLabel } from '../utils/spaceSort';
 import { toSafeHttpUrl } from '../utils/safeUrl';
 import { useObjectUrl } from '../hooks/useObjectUrl';
-import { ConfirmDialog } from './ConfirmDialog';
 
 interface OshinagakiViewerProps {
   circleId: string;
   isSingleDay: boolean;
   isLocked: boolean;
+  isConfirmOpen: boolean;
+  onToggleCollected: (circle: CircleRecord) => void;
   onClose: () => void;
   onEdit: (circle: CircleRecord) => void;
 }
@@ -30,6 +31,8 @@ export function OshinagakiViewer({
   circleId,
   isSingleDay,
   isLocked,
+  isConfirmOpen,
+  onToggleCollected,
   onClose,
   onEdit,
 }: OshinagakiViewerProps) {
@@ -38,7 +41,6 @@ export function OshinagakiViewer({
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [showDetails, setShowDetails] = useState(true);
-  const [confirmingCollected, setConfirmingCollected] = useState(false);
 
   const imageIds = circle?.imageIds ?? [];
   const safeIndex = Math.min(activeIndex, Math.max(0, imageIds.length - 1));
@@ -88,16 +90,17 @@ export function OshinagakiViewer({
     setOffset({ x: 0, y: 0 });
   }, [safeIndex, circleId]);
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (ignore Escape while confirm dialog is open above viewer)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isConfirmOpen) return;
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowLeft' && safeIndex > 0) setActiveIndex((i) => i - 1);
       if (e.key === 'ArrowRight' && safeIndex < imageIds.length - 1) setActiveIndex((i) => i + 1);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, safeIndex, imageIds.length]);
+  }, [onClose, safeIndex, imageIds.length, isConfirmOpen]);
 
   // Touch & pointer gesture refs
   const touchState = useRef<{
@@ -125,16 +128,6 @@ export function OshinagakiViewer({
   const spaceLabel = formatSpaceLabel(circle);
   const safeSourceUrl = toSafeHttpUrl(circle.sourceUrl);
   const safeSnsUrl = toSafeHttpUrl(circle.snsUrl);
-
-  const executeToggleCollected = async () => {
-    const nextCollected = !circle.collected;
-    await db.circles.update(circle.id, {
-      collected: nextCollected,
-      spent: nextCollected ? circle.budget : 0,
-      updatedAt: Date.now(),
-    });
-    setConfirmingCollected(false);
-  };
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
@@ -390,7 +383,7 @@ export function OshinagakiViewer({
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setConfirmingCollected(true)}
+            onClick={() => onToggleCollected(circle)}
             className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold transition active:scale-95 ${
               circle.collected
                 ? 'bg-emerald-500 text-white'
@@ -408,28 +401,6 @@ export function OshinagakiViewer({
           )}
         </div>
       </div>
-      {confirmingCollected && (
-        <ConfirmDialog
-          title={
-            circle.collected
-              ? `「${circle.name}」を未回収に戻しますか？`
-              : `「${circle.name}」を回収済みにしますか？`
-          }
-          description={
-            circle.collected
-              ? `${spaceLabel} の回収済みチェックを解除します。`
-              : `${spaceLabel}${
-                  circle.budget > 0
-                    ? `\n予算 ¥${circle.budget.toLocaleString()} を消化済みとして計上します。`
-                    : ''
-                }`
-          }
-          confirmLabel={circle.collected ? '未回収に戻す' : '回収済みにする'}
-          confirmTone={circle.collected ? 'slate' : 'emerald'}
-          onConfirm={() => void executeToggleCollected()}
-          onCancel={() => setConfirmingCollected(false)}
-        />
-      )}
     </div>
   );
 }

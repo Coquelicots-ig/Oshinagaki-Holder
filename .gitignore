@@ -6,3 +6,4 @@ dist-ssr
 local_maps
 .DS_Store
 Thumbs.db
+*.tsbuildinfo

@@ -86,17 +86,25 @@ export function App() {
     [events, currentEventId]
   );
 
-  const allCircles =
-    useLiveQuery(
-      async (): Promise<CircleRecord[]> =>
-        currentEvent
-          ? db.circles.where('eventId').equals(currentEvent.id).toArray()
-          : [],
-      [currentEvent?.id]
-    ) ?? [];
+  const allCirclesQuery = useLiveQuery(
+    async (): Promise<CircleRecord[]> =>
+      currentEvent
+        ? db.circles.where('eventId').equals(currentEvent.id).toArray()
+        : [],
+    [currentEvent?.id]
+  );
+  const allCircles = allCirclesQuery ?? [];
+  const circlesLoaded = Boolean(currentEvent) && allCirclesQuery !== undefined;
 
   const days = currentEvent?.days ?? ['1日目', '2日目', '3日目'];
   const isSingleDay = days.length <= 1;
+
+  // Reset day filter if event days shrink and previously selected day no longer exists
+  useEffect(() => {
+    if (filter.day !== 'all' && !days.includes(filter.day)) {
+      setFilter((prev) => ({ ...prev, day: 'all' }));
+    }
+  }, [days, filter.day]);
 
   const eventAreas = useMemo(() => {
     const base = getEventAreas(currentEvent);
@@ -163,7 +171,6 @@ export function App() {
     const nextCollected = !circle.collected;
     await db.circles.update(circle.id, {
       collected: nextCollected,
-      spent: nextCollected ? circle.budget : 0,
       updatedAt: Date.now(),
     });
     setConfirmCollectedCircle(null);
@@ -189,26 +196,28 @@ export function App() {
 
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900">
-      <HeaderBar
-        currentEvent={currentEvent}
-        circles={allCircles}
-        isLocked={isLocked}
-        onToggleLock={handleToggleLock}
-        onOpenEvents={() => setShowEventModal(true)}
-        onOpenData={() => setDataModalTab('csv')}
-        onOpenGuide={() => setShowGuideModal(true)}
-        onAddCircle={() => setEditingCircle(null)}
-      />
+      <div className="sticky top-0 z-30">
+        <HeaderBar
+          currentEvent={currentEvent}
+          circles={allCircles}
+          isLocked={isLocked}
+          onToggleLock={handleToggleLock}
+          onOpenEvents={() => setShowEventModal(true)}
+          onOpenData={() => setDataModalTab('csv')}
+          onOpenGuide={() => setShowGuideModal(true)}
+          onAddCircle={() => setEditingCircle(null)}
+        />
 
-      <FilterBar
-        filter={filter}
-        days={days}
-        areas={eventAreas}
-        gridCols={gridCols}
-        onChangeGridCols={handleChangeGridCols}
-        onChange={setFilter}
-        totalFiltered={filteredCircles.length}
-      />
+        <FilterBar
+          filter={filter}
+          days={days}
+          areas={eventAreas}
+          gridCols={gridCols}
+          onChangeGridCols={handleChangeGridCols}
+          onChange={setFilter}
+          totalFiltered={filteredCircles.length}
+        />
+      </div>
 
       <CircleGrid
         circles={filteredCircles}
@@ -245,6 +254,8 @@ export function App() {
           circleId={viewerCircleId}
           isSingleDay={isSingleDay}
           isLocked={isLocked}
+          isConfirmOpen={Boolean(confirmCollectedCircle)}
+          onToggleCollected={(circle) => setConfirmCollectedCircle(circle)}
           onClose={() => setViewerCircleId(null)}
           onEdit={(circle) => {
             if (isLocked) return;
@@ -294,8 +305,8 @@ export function App() {
           }}
         />
       )}
-      {/* Share Target Quick Import Modal */}
-      {incomingShare && currentEvent && (
+      {/* Share Target Quick Import Modal (wait until existing circles finish loading) */}
+      {incomingShare && currentEvent && circlesLoaded && (
         <ShareImportModal
           eventId={currentEvent.id}
           eventName={currentEvent.name}
