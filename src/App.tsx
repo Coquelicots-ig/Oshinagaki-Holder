@@ -83,7 +83,7 @@ export function App() {
   }, [events, currentEventId]);
 
   const currentEvent = useMemo(
-    () => events.find((e) => e.id === currentEventId) ?? events[0] ?? null,
+    () => events.find((e) => e.id === currentEventId) ?? events.at(0) ?? null,
     [events, currentEventId]
   );
 
@@ -97,10 +97,12 @@ export function App() {
         : null,
     [currentEvent?.id]
   );
-  const allCircles =
-    allCirclesQuery?.eventId === currentEvent?.id ? allCirclesQuery.circles : [];
-  const circlesLoaded =
-    Boolean(currentEvent) && allCirclesQuery?.eventId === currentEvent?.id;
+  const matchedCircles =
+    currentEvent !== null && allCirclesQuery?.eventId === currentEvent.id
+      ? allCirclesQuery.circles
+      : null;
+  const circlesLoaded = matchedCircles !== null;
+  const allCircles = matchedCircles ?? [];
 
   const days = currentEvent?.days ?? ['1日目', '2日目', '3日目'];
   const isSingleDay = days.length <= 1;

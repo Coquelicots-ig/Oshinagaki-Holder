@@ -86,15 +86,15 @@ export async function restoreBackupZip(
   );
   const zipImageIdSet = new Set(validImageMetas.map((m) => m.id));
 
-  // Capture existing primary keys (strings only) before any writes so replace mode stays non-destructive on error
-  const [prevEventIds, prevCircleIds, prevImageIds] =
+  // Capture existing image keys regardless of mode so rollback never deletes pre-existing images
+  const prevImageIds = await db.images.toCollection().primaryKeys();
+  const [prevEventIds, prevCircleIds] =
     mode === 'replace'
       ? await Promise.all([
           db.events.toCollection().primaryKeys(),
           db.circles.toCollection().primaryKeys(),
-          db.images.toCollection().primaryKeys(),
         ])
-      : [[], [], []];
+      : [[], []];
   const prevImageIdSet = new Set(prevImageIds);
   const addedNewImageIds: string[] = [];
 
