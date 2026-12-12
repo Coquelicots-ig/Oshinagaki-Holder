@@ -1,4 +1,7 @@
+import { useMemo } from 'react';
 import { FileSpreadsheet, Plus, Sparkles } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db';
 import type { CircleRecord } from '../types';
 import { CircleCard } from './CircleCard';
 import type { DataModalTab } from './DataModal';
@@ -39,6 +42,28 @@ export function CircleGrid({
   onInsertSample,
   onResetFilter,
 }: CircleGridProps) {
+  // Batch-load first thumbnail blobs in a single IndexedDB query (eliminates N+1 subscriptions)
+  const firstImageIds = useMemo(
+    () =>
+      Array.from(
+        new Set(circles.map((c) => c.imageIds[0]).filter((id): id is string => Boolean(id)))
+      ),
+    [circles]
+  );
+  const firstIdsKey = firstImageIds.join(',');
+  const thumbMap =
+    useLiveQuery(async () => {
+      const map = new Map<string, Blob>();
+      if (firstImageIds.length === 0) return map;
+      const imgs = await db.images.bulkGet(firstImageIds);
+      for (const img of imgs) {
+        if (img?.thumbBlob) {
+          map.set(img.id, img.thumbBlob);
+        }
+      }
+      return map;
+    }, [firstIdsKey]) ?? new Map<string, Blob>();
+
   if (totalInEvent === 0) {
     return (
       <div className="mx-auto max-w-md px-4 py-14 text-center">
@@ -100,6 +125,7 @@ export function CircleGrid({
           <CircleCard
             key={circle.id}
             circle={circle}
+            thumbBlob={circle.imageIds[0] ? thumbMap.get(circle.imageIds[0]) : undefined}
             isSingleDay={isSingleDay}
             isLocked={isLocked}
             onOpenViewer={onOpenViewer}

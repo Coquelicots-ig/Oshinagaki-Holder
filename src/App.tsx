@@ -131,7 +131,6 @@ export function App() {
           c.author,
           formatSpaceLabel(c),
           c.memo,
-          c.assigneeNote,
           c.day,
         ]
           .join(' ')

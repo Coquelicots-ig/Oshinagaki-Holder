@@ -1,6 +1,4 @@
 import { Check, Clock, ExternalLink, Images, Package } from 'lucide-react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../db';
 import type { CircleRecord } from '../types';
 import { formatSpaceLabel } from '../utils/spaceSort';
 import { toSafeHttpUrl } from '../utils/safeUrl';
@@ -8,6 +6,7 @@ import { useObjectUrl } from '../hooks/useObjectUrl';
 
 interface CircleCardProps {
   circle: CircleRecord;
+  thumbBlob?: Blob;
   isSingleDay: boolean;
   isLocked: boolean;
   onOpenViewer: (circle: CircleRecord) => void;
@@ -23,18 +22,14 @@ const PRIORITY_DOT: Record<CircleRecord['priority'], string> = {
 
 export function CircleCard({
   circle,
+  thumbBlob,
   isSingleDay,
   isLocked,
   onOpenViewer,
   onOpenEdit,
   onToggleCollected,
 }: CircleCardProps) {
-  const firstImageId = circle.imageIds[0];
-  const firstImage = useLiveQuery(
-    () => (firstImageId ? db.images.get(firstImageId) : undefined),
-    [firstImageId]
-  );
-  const thumbUrl = useObjectUrl(firstImage?.thumbBlob);
+  const thumbUrl = useObjectUrl(thumbBlob);
   const hasImages = circle.imageIds.length > 0;
   const isWaiting = circle.oshinagakiStatus === 'waiting';
   const isNoMenu = circle.oshinagakiStatus === 'none';

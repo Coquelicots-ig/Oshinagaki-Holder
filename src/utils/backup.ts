@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import { db } from '../db';
 import type { CircleRecord, EventMapImage, EventRecord, OshinagakiImage } from '../types';
 
@@ -9,6 +8,7 @@ interface BackupImageMeta {
   mimeType: string;
   width: number;
   height: number;
+  byteSize?: number;
   createdAt: number;
 }
 
@@ -31,12 +31,39 @@ interface BackupManifest {
   eventMaps?: BackupMapMeta[];
 }
 
+function validateManifest(raw: unknown, mode: 'replace' | 'merge'): BackupManifest {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('バックアップの manifest.json の形式が不正です。');
+  }
+  const m = raw as Partial<BackupManifest>;
+  if (m.version !== 1 && m.version !== 2) {
+    throw new Error('対応していないバックアップ形式です。');
+  }
+  if (!Array.isArray(m.events) || !Array.isArray(m.circles) || !Array.isArray(m.images)) {
+    throw new Error('バックアップデータが破損しています（events / circles / images が不正）。');
+  }
+  if (mode === 'replace' && m.events.length === 0) {
+    throw new Error('イベントが0件のバックアップでは丸ごと置換できません。');
+  }
+  for (const ev of m.events) {
+    if (!ev || typeof ev.id !== 'string' || !ev.id) {
+      throw new Error('バックアップ内のイベントデータにID欠損があります。');
+    }
+  }
+  for (const c of m.circles) {
+    if (!c || typeof c.id !== 'string' || !c.id || typeof c.eventId !== 'string') {
+      throw new Error('バックアップ内のサークルデータにID欠損があります。');
+    }
+  }
+  return m as BackupManifest;
+}
+
 export async function exportBackupZip(): Promise<Blob> {
-  const [events, circles, images, eventMaps] = await Promise.all([
+  const [{ default: JSZip }, events, circles, images] = await Promise.all([
+    import('jszip'),
     db.events.toArray(),
     db.circles.toArray(),
     db.images.toArray(),
-    db.eventMaps.toArray(),
   ]);
 
   const zip = new JSZip();
@@ -52,17 +79,10 @@ export async function exportBackupZip(): Promise<Blob> {
       mimeType: img.mimeType,
       width: img.width,
       height: img.height,
+      byteSize: img.byteSize ?? (img.fullBlob?.size ?? 0) + (img.thumbBlob?.size ?? 0),
       createdAt: img.createdAt,
     })),
-    eventMaps: eventMaps.map((m) => ({
-      id: m.id,
-      eventId: m.eventId,
-      name: m.name,
-      mimeType: m.mimeType,
-      width: m.width,
-      height: m.height,
-      createdAt: m.createdAt,
-    })),
+    eventMaps: [],
   };
 
   zip.file('manifest.json', JSON.stringify(manifest, null, 2));
@@ -72,13 +92,6 @@ export async function exportBackupZip(): Promise<Blob> {
     for (const img of images) {
       imgFolder.file(`${img.id}_full`, img.fullBlob);
       imgFolder.file(`${img.id}_thumb`, img.thumbBlob);
-    }
-  }
-
-  const mapFolder = zip.folder('maps');
-  if (mapFolder) {
-    for (const m of eventMaps) {
-      mapFolder.file(m.id, m.blob);
     }
   }
 
@@ -94,34 +107,43 @@ export async function restoreBackupZip(
   imagesCount: number;
   mapsCount: number;
 }> {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(file);
   const manifestFile = zip.file('manifest.json');
   if (!manifestFile) {
     throw new Error('バックアップファイルに manifest.json が見つかりません。');
   }
 
-  const manifest: BackupManifest = JSON.parse(await manifestFile.async('string'));
-  if (manifest.version !== 1 && manifest.version !== 2) {
-    throw new Error('対応していないバックアップ形式です。');
+  let parsedRaw: unknown;
+  try {
+    parsedRaw = JSON.parse(await manifestFile.async('string'));
+  } catch {
+    throw new Error('manifest.json の解析に失敗しました。ファイルが破損しています。');
   }
+  const manifest = validateManifest(parsedRaw, mode);
 
   const restoredImages: OshinagakiImage[] = [];
   for (const meta of manifest.images) {
+    if (!meta || typeof meta.id !== 'string') continue;
     const fullFile = zip.file(`images/${meta.id}_full`);
     const thumbFile = zip.file(`images/${meta.id}_thumb`);
     if (!fullFile || !thumbFile) continue;
 
     const fullBuf = await fullFile.async('arraybuffer');
     const thumbBuf = await thumbFile.async('arraybuffer');
+    const fullBlob = new Blob([fullBuf], { type: meta.mimeType });
+    const thumbBlob = new Blob([thumbBuf], { type: meta.mimeType });
     restoredImages.push({
       ...meta,
-      fullBlob: new Blob([fullBuf], { type: meta.mimeType }),
-      thumbBlob: new Blob([thumbBuf], { type: meta.mimeType }),
+      fullBlob,
+      thumbBlob,
+      byteSize: fullBlob.size + thumbBlob.size,
     });
   }
 
   const restoredMaps: EventMapImage[] = [];
-  for (const meta of manifest.eventMaps ?? []) {
+  for (const meta of Array.isArray(manifest.eventMaps) ? manifest.eventMaps : []) {
+    if (!meta || typeof meta.id !== 'string') continue;
     const mapFile = zip.file(`maps/${meta.id}`);
     if (!mapFile) continue;
     const buf = await mapFile.async('arraybuffer');

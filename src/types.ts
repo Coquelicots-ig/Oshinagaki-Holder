@@ -49,6 +49,7 @@ export interface OshinagakiImage {
   mimeType: string;
   width: number;
   height: number;
+  byteSize?: number;
   createdAt: number;
 }
 
@@ -60,6 +61,7 @@ export interface EventMapImage {
   mimeType: string;
   width: number;
   height: number;
+  byteSize?: number;
   createdAt: number;
 }
 
@@ -70,7 +72,6 @@ export interface FilterState {
   collected: 'all' | 'uncollected' | 'collected';
   priority: 'all' | Priority;
   mailOrder: 'all' | 'yes';
-  assignee: 'all' | AssigneeType;
   query: string;
   sort: SortMode;
 }
@@ -82,7 +83,6 @@ export const DEFAULT_FILTER: FilterState = {
   collected: 'all',
   priority: 'all',
   mailOrder: 'all',
-  assignee: 'all',
   query: '',
   sort: 'space',
 };

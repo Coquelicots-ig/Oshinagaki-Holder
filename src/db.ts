@@ -25,12 +25,8 @@ class OshinagakiDB extends Dexie {
 
 export const db = new OshinagakiDB();
 
-export function createId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID();
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
+export { createId } from './utils/id';
+import { createId } from './utils/id';
 
 export const DEFAULT_COMIKET_AREAS = ['東', '西', '南', '企業'];
 
@@ -117,21 +113,22 @@ export async function getEventStorageStats(eventId: string): Promise<{
   mapsCount: number;
   totalBytes: number;
 }> {
-  const [circlesCount, images, maps] = await Promise.all([
-    db.circles.where('eventId').equals(eventId).count(),
-    db.images.where('eventId').equals(eventId).toArray(),
-    db.eventMaps.where('eventId').equals(eventId).toArray(),
-  ]);
-  const imagesBytes = images.reduce(
-    (sum, img) => sum + (img.fullBlob?.size ?? 0) + (img.thumbBlob?.size ?? 0),
-    0
-  );
-  const mapsBytes = maps.reduce((sum, m) => sum + (m.blob?.size ?? 0), 0);
+  const circlesCount = await db.circles.where('eventId').equals(eventId).count();
+  let imagesCount = 0;
+  let totalBytes = 0;
+  await db.images
+    .where('eventId')
+    .equals(eventId)
+    .each((img) => {
+      imagesCount += 1;
+      totalBytes +=
+        img.byteSize ?? (img.fullBlob?.size ?? 0) + (img.thumbBlob?.size ?? 0);
+    });
   return {
     circlesCount,
-    imagesCount: images.length,
-    mapsCount: maps.length,
-    totalBytes: imagesBytes + mapsBytes,
+    imagesCount,
+    mapsCount: 0,
+    totalBytes,
   };
 }
 

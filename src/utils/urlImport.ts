@@ -251,7 +251,7 @@ export async function fetchOshinagakiFromUrl(
   const apiUrl = `https://api.fxtwitter.com/${rawUser}/status/${tweetId}`;
 
   try {
-    const res = await fetch(apiUrl);
+    const res = await fetch(apiUrl, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) {
       return {
         id,
@@ -361,7 +361,7 @@ export async function fetchOshinagakiFromUrl(
 }
 
 export async function downloadImageBlob(url: string): Promise<Blob> {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!res.ok) {
     throw new Error(`画像のダウンロードに失敗しました (HTTP ${res.status})`);
   }

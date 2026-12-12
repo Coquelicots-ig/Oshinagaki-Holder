@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -144,6 +144,7 @@ export function CircleFormModal({
   const handleAddFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
     if (files.length === 0) return;
+    const hadNoImages = images.length === 0;
     setCompressing(true);
     try {
       const added: PendingImage[] = [];
@@ -159,16 +160,17 @@ export function CircleFormModal({
           height: compressed.height,
         });
       }
-      setImages((prev) => {
-        if (prev.length === 0 && oshinagakiStatus === 'none') {
-          setOshinagakiStatus('has_menu');
-        }
-        return [...prev, ...added];
-      });
+      setImages((prev) => [...prev, ...added]);
+      if (hadNoImages && oshinagakiStatus === 'none') {
+        setOshinagakiStatus('has_menu');
+      }
     } finally {
       setCompressing(false);
     }
   };
+
+  const handleAddFilesRef = useRef(handleAddFiles);
+  handleAddFilesRef.current = handleAddFiles;
 
   // Support Ctrl+V image paste inside modal
   useEffect(() => {
@@ -184,7 +186,7 @@ export function CircleFormModal({
       }
       if (pastedImages.length > 0) {
         e.preventDefault();
-        void handleAddFiles(pastedImages);
+        void handleAddFilesRef.current(pastedImages);
       }
     };
     window.addEventListener('paste', onPaste);
@@ -192,17 +194,15 @@ export function CircleFormModal({
   }, []);
 
   const handleRemoveImage = (id: string) => {
-    setImages((prev) => {
-      const target = prev.find((img) => img.id === id);
-      if (target && !target.isNew) {
-        setRemovedImageIds((r) => [...r, id]);
-      }
-      const next = prev.filter((img) => img.id !== id);
-      if (next.length === 0 && oshinagakiStatus === 'has_menu') {
-        setOshinagakiStatus('waiting');
-      }
-      return next;
-    });
+    const target = images.find((img) => img.id === id);
+    const remainingCount = images.length - (target ? 1 : 0);
+    setImages((prev) => prev.filter((img) => img.id !== id));
+    if (target && !target.isNew) {
+      setRemovedImageIds((r) => (r.includes(id) ? r : [...r, id]));
+    }
+    if (remainingCount === 0 && oshinagakiStatus === 'has_menu') {
+      setOshinagakiStatus('waiting');
+    }
   };
 
   const handleMoveImage = (from: number, to: number) => {
@@ -264,6 +264,7 @@ export function CircleFormModal({
           mimeType: img.mimeType ?? 'image/webp',
           width: img.width ?? 0,
           height: img.height ?? 0,
+          byteSize: (img.fullBlob?.size ?? 0) + (img.thumbBlob?.size ?? 0),
           createdAt: now + idx,
         }));
 

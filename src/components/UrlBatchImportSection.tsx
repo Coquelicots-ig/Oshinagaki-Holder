@@ -117,6 +117,7 @@ export function UrlBatchImportSection({
               circleId,
               eventId,
               ...compressed,
+              byteSize: compressed.fullBlob.size + compressed.thumbBlob.size,
               createdAt: now + p,
             });
           } catch {

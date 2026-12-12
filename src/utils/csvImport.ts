@@ -1,5 +1,5 @@
 import type { CircleRecord, Priority } from '../types';
-import { createId } from '../db';
+import { createId } from './id.ts';
 
 export interface ParsedCsvCircle {
   name: string;
@@ -296,6 +296,11 @@ export function buildCsvMergePlan(
 
     if (match) {
       matchedIds.add(match.id);
+      const mergedMemo = !match.memo
+        ? p.memo
+        : !p.memo || match.memo.includes(p.memo)
+          ? match.memo
+          : `${match.memo}\n${p.memo}`;
       toUpdate.push({
         ...match,
         name: p.name || match.name,
@@ -305,7 +310,7 @@ export function buildCsvMergePlan(
         block: p.block || match.block,
         space: p.space || match.space,
         snsUrl: p.snsUrl || match.snsUrl,
-        memo: p.memo || match.memo,
+        memo: mergedMemo,
         budget: p.budget > 0 ? p.budget : match.budget,
         priority: format === 'webcatalog' ? p.priority : match.priority,
         updatedAt: now + idx,

@@ -112,10 +112,12 @@ export function ShareImportModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const filesRef = useRef<PreviewFile[]>(files);
+  filesRef.current = files;
 
   useEffect(() => {
     return () => {
-      files.forEach((f) => URL.revokeObjectURL(f.previewUrl));
+      filesRef.current.forEach((f) => URL.revokeObjectURL(f.previewUrl));
     };
   }, []);
 
@@ -148,13 +150,11 @@ export function ShareImportModal({
     });
   };
 
-  const saveCompressedImages = async (circleId: string): Promise<string[]> => {
-    const ids: string[] = [];
+  const buildCompressedImages = async (circleId: string): Promise<OshinagakiImage[]> => {
     const records: OshinagakiImage[] = [];
     for (const item of files) {
       const compressed = await compressOshinagakiImage(item.file);
       const imageId = createId();
-      ids.push(imageId);
       records.push({
         id: imageId,
         circleId,
@@ -164,13 +164,11 @@ export function ShareImportModal({
         mimeType: compressed.mimeType,
         width: compressed.width,
         height: compressed.height,
+        byteSize: compressed.fullBlob.size + compressed.thumbBlob.size,
         createdAt: Date.now(),
       });
     }
-    if (records.length > 0) {
-      await db.images.bulkAdd(records);
-    }
-    return ids;
+    return records;
   };
 
   const handleSave = async () => {
@@ -182,7 +180,8 @@ export function ShareImportModal({
       if (mode === 'new') {
         const finalName = name.trim() || (screenName ? `@${screenName}` : '共有サークル');
         const circleId = createId();
-        const imageIds = await saveCompressedImages(circleId);
+        const imageRecords = await buildCompressedImages(circleId);
+        const imageIds = imageRecords.map((img) => img.id);
         const record: CircleRecord = {
           id: circleId,
           eventId,
@@ -206,7 +205,12 @@ export function ShareImportModal({
           createdAt: now,
           updatedAt: now,
         };
-        await db.circles.add(record);
+        await db.transaction('rw', db.circles, db.images, async () => {
+          if (imageRecords.length > 0) {
+            await db.images.bulkAdd(imageRecords);
+          }
+          await db.circles.add(record);
+        });
         onImported(circleId);
         return;
       }
@@ -217,7 +221,8 @@ export function ShareImportModal({
         setError('追加先のサークルを選択してください。');
         return;
       }
-      const newImageIds = await saveCompressedImages(target.id);
+      const newImageRecords = await buildCompressedImages(target.id);
+      const newImageIds = newImageRecords.map((img) => img.id);
       const mergedImageIds = [...newImageIds, ...target.imageIds];
       const nextMemo =
         memo.trim() && !target.memo.includes(memo.trim())
@@ -226,17 +231,22 @@ export function ShareImportModal({
             : memo.trim()
           : target.memo;
 
-      await db.circles.update(target.id, {
-        imageIds: mergedImageIds,
-        oshinagakiStatus:
-          newImageIds.length > 0 ? oshinagakiStatus : target.oshinagakiStatus,
-        area: target.area || (hint.area ?? ''),
-        block: target.block || (hint.block ?? ''),
-        space: target.space || (hint.space ?? ''),
-        sourceUrl: sourceUrl.trim() || target.sourceUrl,
-        snsUrl: target.snsUrl || snsUrl.trim(),
-        memo: nextMemo,
-        updatedAt: now,
+      await db.transaction('rw', db.circles, db.images, async () => {
+        if (newImageRecords.length > 0) {
+          await db.images.bulkAdd(newImageRecords);
+        }
+        await db.circles.update(target.id, {
+          imageIds: mergedImageIds,
+          oshinagakiStatus:
+            newImageIds.length > 0 ? oshinagakiStatus : target.oshinagakiStatus,
+          area: target.area || (hint.area ?? ''),
+          block: target.block || (hint.block ?? ''),
+          space: target.space || (hint.space ?? ''),
+          sourceUrl: sourceUrl.trim() || target.sourceUrl,
+          snsUrl: target.snsUrl || snsUrl.trim(),
+          memo: nextMemo,
+          updatedAt: now,
+        });
       });
       onImported(target.id);
     } catch (err) {

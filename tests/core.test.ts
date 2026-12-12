@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { toSafeHttpUrl } from '../src/utils/safeUrl.ts';
+import {
+  extractSpaceHints,
+  extractSpaceHintsFromSources,
+  extractUrlsFromInput,
+  suggestMatchingCircle,
+} from '../src/utils/urlImport.ts';
+import { compareBySpace, formatSpaceLabel } from '../src/utils/spaceSort.ts';
+import { buildCsvMergePlan, parseCsvRows, parseCirclesFromCsv } from '../src/utils/csvImport.ts';
+import type { CircleRecord } from '../src/types.ts';
+
+function makeCircle(overrides: Partial<CircleRecord> = {}): CircleRecord {
+  return {
+    id: 'c-1',
+    eventId: 'ev-1',
+    name: 'テストサークル',
+    author: 'テスト作家',
+    day: '1日目',
+    area: '東',
+    block: 'A',
+    space: '01a',
+    oshinagakiStatus: 'waiting',
+    priority: 'medium',
+    collected: false,
+    assigneeType: 'self',
+    assigneeNote: '',
+    budget: 1000,
+    spent: 0,
+    memo: '',
+    sourceUrl: '',
+    snsUrl: '',
+    imageIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+test('toSafeHttpUrl allows http/https and blocks dangerous schemes', () => {
+  assert.equal(toSafeHttpUrl('https://x.com/example/status/123'), 'https://x.com/example/status/123');
+  assert.equal(toSafeHttpUrl('http://example.com/a'), 'http://example.com/a');
+  assert.equal(toSafeHttpUrl('javascript:alert(1)'), null);
+  assert.equal(toSafeHttpUrl('data:text/html,<script>alert(1)</script>'), null);
+  assert.equal(toSafeHttpUrl('   '), null);
+  assert.equal(toSafeHttpUrl('not-a-url'), null);
+});
+
+test('extractSpaceHints and extractSpaceHintsFromSources parse tweet text and X display names', () => {
+  const areas = ['東', '西', '南', '企業'];
+  const days = ['1日目', '2日目'];
+
+  const h1 = extractSpaceHints('2日目 東A-12aでお待ちしてます！', areas, days);
+  assert.deepEqual(h1, { day: '2日目', area: '東', block: 'A', space: '12a' });
+
+  // Space code only in X display name suffix (common creator pattern)
+  const h2 = extractSpaceHintsFromSources(
+    ['新刊お品書きです！よろしくお願いします！', 'あおい＠C109東あ05b'],
+    areas,
+    days
+  );
+  assert.equal(h2.area, '東');
+  assert.equal(h2.block, 'あ');
+  assert.equal(h2.space, '05b');
+
+  // Single-hall event without area prefix
+  const h3 = extractSpaceHintsFromSources(
+    ['新刊あります', 'わかば@COMITIA158あ12b'],
+    [],
+    ['1日目']
+  );
+  assert.equal(h3.day, '1日目');
+  assert.equal(h3.block, 'あ');
+  assert.equal(h3.space, '12b');
+});
+
+test('extractUrlsFromInput deduplicates and trims trailing punctuation', () => {
+  const urls = extractUrlsFromInput(
+    'https://x.com/a/status/1、https://x.com/b/status/2! https://x.com/a/status/1'
+  );
+  assert.deepEqual(urls, ['https://x.com/a/status/1', 'https://x.com/b/status/2']);
+});
+
+test('suggestMatchingCircle matches by X handle or space', () => {
+  const circles = [
+    makeCircle({ id: 'c-handle', snsUrl: 'https://x.com/star_artist', block: 'B', space: '02b' }),
+    makeCircle({ id: 'c-space', name: '別名', block: 'C', space: '10a', area: '東' }),
+  ];
+
+  assert.equal(
+    suggestMatchingCircle({ screenName: 'star_artist', authorName: '', hint: {} }, circles),
+    'c-handle'
+  );
+  assert.equal(
+    suggestMatchingCircle(
+      { screenName: '', authorName: '', hint: { area: '東', block: 'C', space: '10a' } },
+      circles
+    ),
+    'c-space'
+  );
+});
+
+test('compareBySpace sorts numerically by day, area, block, and space number', () => {
+  const c10 = makeCircle({ id: '10', area: '東', block: 'A', space: '10a' });
+  const c2 = makeCircle({ id: '2', area: '東', block: 'A', space: '2a' });
+  const cWest = makeCircle({ id: 'w', area: '西', block: 'A', space: '01a' });
+
+  const sorted = [cWest, c10, c2].sort((a, b) => compareBySpace(a, b, ['東', '西', '南']));
+  assert.deepEqual(
+    sorted.map((c) => c.id),
+    ['2', '10', 'w']
+  );
+  assert.equal(formatSpaceLabel(c10), '東A-10a');
+});
+
+test('parseCsvRows and parseCirclesFromCsv parse quoted fields and Comiket Web Catalog format', () => {
+  const rows = parseCsvRows('サークル名,メモ\n"星屑,アトリエ","1行目\n2行目"');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1][0], '星屑,アトリエ');
+  assert.equal(rows[1][1], '1行目\n2行目');
+
+  const webCatalog = [
+    'Header,ComicMarketCD-ROMCatalog,C109',
+    'Circle,1,1,1,1,1,東,A,01,0,星屑アトリエ,ホシクズ,あおい,新刊あり,https://x.com/test,,1,備考,,,,a',
+  ].join('\n');
+  const parsed = parseCirclesFromCsv(webCatalog);
+  assert.equal(parsed.format, 'webcatalog');
+  assert.equal(parsed.circles.length, 1);
+  assert.equal(parsed.circles[0].name, '星屑アトリエ');
+  assert.equal(parsed.circles[0].area, '東');
+  assert.equal(parsed.circles[0].space, '01a');
+  assert.equal(parsed.circles[0].priority, 'high');
+});
+
+test('buildCsvMergePlan preserves user memo and images when merging existing circles', () => {
+  const existing = [
+    makeCircle({
+      id: 'existing-1',
+      name: '星屑アトリエ',
+      area: '東',
+      block: 'A',
+      space: '01a',
+      oshinagakiStatus: 'has_menu',
+      collected: true,
+      imageIds: ['img-1'],
+      memo: '先着ノベルティ狙い！',
+    }),
+  ];
+  const parsed = [
+    {
+      name: '星屑アトリエ',
+      author: 'あおい',
+      day: '1日目',
+      area: '東',
+      block: 'A',
+      space: '01a',
+      snsUrl: 'https://x.com/star',
+      memo: 'CSV備考',
+      budget: 0,
+      priority: 'high' as const,
+    },
+  ];
+  const plan = buildCsvMergePlan(parsed, existing, 'ev-1', 'webcatalog');
+  assert.equal(plan.toInsert.length, 0);
+  assert.equal(plan.toUpdate.length, 1);
+  assert.equal(plan.toUpdate[0].memo, '先着ノベルティ狙い！\nCSV備考');
+  assert.deepEqual(plan.toUpdate[0].imageIds, ['img-1']);
+  assert.equal(plan.toUpdate[0].collected, true);
+});
