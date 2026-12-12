@@ -31,6 +31,9 @@ interface DraftImportRow {
   space: string;
 }
 
+const MAX_BATCH_URLS = 20;
+const REQUEST_GAP_MS = 300;
+
 export function UrlBatchImportSection({
   eventId,
   eventName,
@@ -46,14 +49,23 @@ export function UrlBatchImportSection({
   const [importStatus, setImportStatus] = useState<OshinagakiStatus>('has_menu');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [limitNotice, setLimitNotice] = useState<string | null>(null);
 
   const handleAnalyze = async () => {
-    const urls = extractUrlsFromInput(rawText);
-    if (urls.length === 0) {
-      setError('有効なURLが見つかりませんでした。XのポストURLを改行区切りで貼り付けてください。');
+    const allUrls = extractUrlsFromInput(rawText);
+    if (allUrls.length === 0) {
+      setError(
+        '有効なURLが見つかりませんでした。X・BlueskyのポストURLを改行区切りで貼り付けてください。'
+      );
       return;
     }
 
+    const urls = allUrls.slice(0, MAX_BATCH_URLS);
+    setLimitNotice(
+      allUrls.length > MAX_BATCH_URLS
+        ? `負荷対策のため、1回あたり最大${MAX_BATCH_URLS}件まで解析します（先頭${MAX_BATCH_URLS}件を処理しました）。残りは続けて貼り付けてください。`
+        : null
+    );
     setError(null);
     setFetching(true);
     setRows([]);
@@ -61,6 +73,9 @@ export function UrlBatchImportSection({
     const results: DraftImportRow[] = [];
     try {
       for (let i = 0; i < urls.length; i++) {
+        if (i > 0) {
+          await new Promise((r) => setTimeout(r, REQUEST_GAP_MS));
+        }
         setProgress(`ポストを取得中 (${i + 1} / ${urls.length})...`);
         const item = await fetchOshinagakiFromUrl(urls[i], areas, days, existingCircles);
         results.push({
@@ -202,17 +217,17 @@ export function UrlBatchImportSection({
         <div className="flex items-center gap-1.5">
           <Link2 className="h-4 w-4 text-indigo-600" />
           <h3 className="text-sm font-bold text-indigo-950">
-            XポストURLから一括登録（{eventName}）
+            X / Bluesky URLから一括登録（{eventName}）
           </h3>
           <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
             β・実験的機能
           </span>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-slate-600">
-          X（Twitter）のポストURLを改行区切りで貼り付けると、添付画像を自動取得して端末に保存します。本文から配置番号を推測し、既存サークルへの紐づけも提案します。
+          X・BlueskyのポストURLを改行区切りで貼り付けると、添付画像を自動取得して端末に保存します（1回あたり最大{MAX_BATCH_URLS}件）。本文や表示名から配置番号を推測し、既存サークルへの紐づけも提案します。
         </p>
         <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-          ※外部の公開読み取りAPI（FxTwitter）を利用する実験的機能です。取得できない場合は、OSの共有メニューや手動登録をご利用ください。
+          ※Xは外部公開API（FxTwitter）、Blueskyは公式公開APIを利用します。取得できない場合はOSの共有メニューや手動登録をご利用ください。
         </p>
 
         <textarea
@@ -220,13 +235,13 @@ export function UrlBatchImportSection({
           value={rawText}
           onChange={(e) => setRawText(e.target.value)}
           disabled={fetching || saving}
-          placeholder={`https://x.com/circle_a/status/123456789...\nhttps://x.com/circle_b/status/987654321...`}
+          placeholder={`https://x.com/circle_a/status/123456789...\nhttps://bsky.app/profile/circle.bsky.social/post/3k...`}
           className="mt-2.5 w-full rounded-lg border border-slate-300 bg-white p-2.5 font-mono text-xs focus:border-indigo-500 focus:outline-none"
         />
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <span className="text-[11px] text-slate-500">
-            検出URL: {extractUrlsFromInput(rawText).length}件
+            検出URL: {extractUrlsFromInput(rawText).length}件（上限 {MAX_BATCH_URLS}件/回）
           </span>
           <button
             type="button"
@@ -248,6 +263,12 @@ export function UrlBatchImportSection({
         <div className="flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">
           <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
           <span>{progress}</span>
+        </div>
+      )}
+
+      {limitNotice && (
+        <div className="rounded-lg bg-amber-50 p-2.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">
+          {limitNotice}
         </div>
       )}
 

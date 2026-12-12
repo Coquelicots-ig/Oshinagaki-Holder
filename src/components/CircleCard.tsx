@@ -152,8 +152,8 @@ export function CircleCard({
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white/90 text-slate-900 shadow-xs transition active:scale-90 hover:bg-white"
-                title="Xを開く"
-                aria-label="Xを開く"
+                title="SNS / 元投稿を開く"
+                aria-label="SNSを開く"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>

@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ImagePlus, Link2, Plus, Search, Share2, Trash2, UserPlus, X } from 'lucide-react';
+import { ImagePlus, Link2, Loader2, Plus, Search, Share2, Trash2, UserPlus, X } from 'lucide-react';
 import { createId, db } from '../db';
 import type { CircleRecord, OshinagakiImage, OshinagakiStatus, Priority } from '../types';
 import { compressOshinagakiImage } from '../utils/imageCompress';
 import { formatSpaceLabel } from '../utils/spaceSort';
-import { extractSpaceHints, extractUrlsFromInput, suggestMatchingCircle } from '../utils/urlImport';
+import {
+  downloadImageBlob,
+  extractSpaceHints,
+  extractUrlsFromInput,
+  fetchOshinagakiFromUrl,
+  isSupportedPostUrl,
+  suggestMatchingCircle,
+} from '../utils/urlImport';
 import type { IncomingSharePayload } from '../utils/shareTarget';
 
 interface ShareImportModalProps {
@@ -24,14 +31,19 @@ interface PreviewFile {
   previewUrl: string;
 }
 
-function extractXHandle(url: string): string {
-  const m = url.match(/https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]+)/i);
-  if (!m) return '';
-  const handle = m[1];
-  if (['i', 'home', 'explore', 'search', 'intent', 'share'].includes(handle.toLowerCase())) {
-    return '';
+function extractSnsInfo(url: string): { handle: string; snsUrl: string } {
+  const xm = url.match(/https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]+)/i);
+  if (xm) {
+    const handle = xm[1];
+    if (!['i', 'home', 'explore', 'search', 'intent', 'share'].includes(handle.toLowerCase())) {
+      return { handle, snsUrl: `https://x.com/${handle}` };
+    }
   }
-  return handle;
+  const bm = url.match(/https?:\/\/(?:www\.)?bsky\.app\/profile\/([^/?#]+)/i);
+  if (bm) {
+    return { handle: bm[1], snsUrl: `https://bsky.app/profile/${bm[1]}` };
+  }
+  return { handle: '', snsUrl: '' };
 }
 
 export function ShareImportModal({
@@ -47,7 +59,8 @@ export function ShareImportModal({
   const combinedRaw = [payload.title, payload.text, payload.url].filter(Boolean).join('\n');
   const detectedUrls = useMemo(() => extractUrlsFromInput(combinedRaw), [combinedRaw]);
   const primaryUrl = payload.url || detectedUrls[0] || '';
-  const screenName = useMemo(() => extractXHandle(primaryUrl), [primaryUrl]);
+  const snsInfo = useMemo(() => extractSnsInfo(primaryUrl), [primaryUrl]);
+  const screenName = snsInfo.handle;
   const hint = useMemo(
     () => extractSpaceHints(combinedRaw, areas, days),
     [combinedRaw, areas, days]
@@ -96,7 +109,7 @@ export function ShareImportModal({
     payload.files.length > 0 ? 'has_menu' : 'waiting'
   );
   const [sourceUrl, setSourceUrl] = useState(primaryUrl);
-  const [snsUrl, setSnsUrl] = useState(screenName ? `https://x.com/${screenName}` : '');
+  const [snsUrl, setSnsUrl] = useState(snsInfo.snsUrl);
   const [memo, setMemo] = useState(() => {
     const cleaned = payload.text
       .replace(/https?:\/\/\S+/g, '')
@@ -110,6 +123,8 @@ export function ShareImportModal({
   );
   const [circleQuery, setCircleQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [autoFetching, setAutoFetching] = useState(false);
+  const [autoFetchNote, setAutoFetchNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filesRef = useRef<PreviewFile[]>(files);
@@ -118,6 +133,78 @@ export function ShareImportModal({
   useEffect(() => {
     return () => {
       filesRef.current.forEach((f) => URL.revokeObjectURL(f.previewUrl));
+    };
+  }, []);
+
+  // Auto-fetch images and space metadata when shared a X/Bluesky post URL without attached files
+  useEffect(() => {
+    if (payload.files.length > 0 || !primaryUrl || !isSupportedPostUrl(primaryUrl)) {
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      setAutoFetching(true);
+      setAutoFetchNote(null);
+      try {
+        const fetched = await fetchOshinagakiFromUrl(primaryUrl, areas, days, existingCircles);
+        if (cancelled) return;
+        if (fetched.status !== 'ok') {
+          setAutoFetchNote(
+            `${fetched.error ?? '画像を自動取得できませんでした'}（このままURLだけで登録できます）`
+          );
+          if (fetched.snsUrl) setSnsUrl((prev) => prev || fetched.snsUrl);
+          if (fetched.sourceUrl) setSourceUrl(fetched.sourceUrl);
+          if (fetched.hint.day) setDay(fetched.hint.day);
+          if (fetched.hint.area) setArea(fetched.hint.area);
+          if (fetched.hint.block) setBlock((prev) => prev || fetched.hint.block || '');
+          if (fetched.hint.space) setSpace((prev) => prev || fetched.hint.space || '');
+          return;
+        }
+
+        if (fetched.authorName) {
+          setName((prev) => (!prev || prev.startsWith('@') ? fetched.authorName.slice(0, 60) : prev));
+        }
+        if (fetched.sourceUrl) setSourceUrl(fetched.sourceUrl);
+        if (fetched.snsUrl) setSnsUrl(fetched.snsUrl);
+        if (fetched.hint.day) setDay(fetched.hint.day);
+        if (fetched.hint.area) setArea(fetched.hint.area);
+        if (fetched.hint.block) setBlock((prev) => prev || fetched.hint.block || '');
+        if (fetched.hint.space) setSpace((prev) => prev || fetched.hint.space || '');
+        if (fetched.text) {
+          setMemo((prev) => prev || fetched.text.replace(/https?:\/\/\S+/g, '').trim().slice(0, 300));
+        }
+        if (fetched.suggestedCircleId) {
+          setTargetCircleId(fetched.suggestedCircleId);
+          setMode('existing');
+        }
+
+        const downloaded: PreviewFile[] = [];
+        for (let i = 0; i < fetched.photoUrls.length; i++) {
+          try {
+            const blob = await downloadImageBlob(fetched.photoUrls[i]);
+            if (cancelled) return;
+            const f = new File([blob], `shared-post-${i + 1}.jpg`, {
+              type: blob.type || 'image/jpeg',
+            });
+            downloaded.push({ id: createId(), file: f, previewUrl: URL.createObjectURL(f) });
+          } catch {
+            // Skip individual failed image
+          }
+        }
+        if (!cancelled && downloaded.length > 0) {
+          setFiles((prev) => [...prev, ...downloaded]);
+          setOshinagakiStatus('has_menu');
+        }
+      } catch {
+        if (!cancelled) {
+          setAutoFetchNote('投稿の自動取得に失敗しました。URLだけで登録するか手動で画像を追加してください。');
+        }
+      } finally {
+        if (!cancelled) setAutoFetching(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -344,6 +431,18 @@ export function ShareImportModal({
                 }}
               />
             </div>
+
+            {autoFetching && (
+              <div className="mb-2 flex items-center gap-2 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>SNS投稿から画像と配置情報を自動取得中...</span>
+              </div>
+            )}
+            {autoFetchNote && (
+              <div className="mb-2 rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-900">
+                {autoFetchNote}
+              </div>
+            )}
 
             {files.length > 0 ? (
               <div className="space-y-2">
@@ -610,15 +709,17 @@ export function ShareImportModal({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || autoFetching}
             onClick={() => void handleSave()}
             className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-50"
           >
             {busy
               ? '保存中...'
-              : mode === 'new'
-                ? 'この内容で登録'
-                : '選んだサークルに追加'}
+              : autoFetching
+                ? '画像を取得中...'
+                : mode === 'new'
+                  ? 'この内容で登録'
+                  : '選んだサークルに追加'}
           </button>
         </div>
       </div>

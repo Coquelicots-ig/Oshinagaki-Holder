@@ -122,10 +122,10 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
           {tab === 'share' && (
             <>
               <div className="rounded-xl border border-slate-200 p-3">
-                <h3 className="font-bold text-slate-900">Android：共有シートから1タップ取り込み</h3>
+                <h3 className="font-bold text-slate-900">Android：共有シートから2タップ登録</h3>
                 <p className="mt-1 text-slate-600">
                   Chromeから「アプリをインストール」しておくと、X・Bluesky・ギャラリーなどの「共有」メニューに
-                  <strong>「お品書きホルダー」</strong>が表示されます。画像（複数枚OK）や投稿URLを送ると、クイック取り込み画面が自動で開きます。
+                  <strong>「お品書きホルダー」</strong>が表示されます。画像やポストURLを送ると、画像と配置情報を自動取得してクイック取り込み画面が開きます。
                 </p>
               </div>
 
@@ -134,7 +134,7 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                   iPhone / iPad：標準「ショートカット」で共有連携
                 </h3>
                 <p className="mt-1 text-slate-600">
-                  iOSはWebアプリの共有シート非対応ですが、Apple標準の「ショートカット」アプリを1つ作ると、X等の共有メニューから1タップで取り込めます。
+                  iOSはWebアプリの共有シート非対応ですが、Apple標準の「ショートカット」アプリを1つ作ると、X・Blueskyの共有ボタンから画像付きで取り込めます。
                 </p>
                 <ol className="mt-2 list-decimal space-y-1 pl-4 text-slate-700">
                   <li>「ショートカット」アプリで新規作成し、設定で「共有シートに表示」をON（URLを受け取る）</li>
@@ -167,7 +167,7 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                 <p className="mt-1 text-emerald-900/80">
                   登録したサークル情報・お品書き画像・金額メモは、すべてお使いの端末（ブラウザ内IndexedDB）にのみ保存されます。開発者のサーバーへ送信・収集されることは一切ありません。
                   <br />
-                  ※「URL一括(β)」実行時のみ、入力されたURLを外部の公開読み取りAPI（api.fxtwitter.com）へ送信します。
+                  ※X・BlueskyポストURLの自動取得実行時のみ、入力・共有されたURLを外部の公開API（X: api.fxtwitter.com / Bluesky: public.api.bsky.app）へ送信します。
                 </p>
               </div>
 
@@ -181,7 +181,7 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                 <div>
                   <h4 className="font-bold text-slate-900">著作権・免責事項</h4>
                   <p className="mt-0.5 text-slate-600">
-                    本アプリは非公式の個人開発ツールであり、コミックマーケット・COMITIA等の各イベント主催者様およびX社とは一切関係ありません。保存したお品書き画像の著作権は各サークル・作家様に帰属するため、私的利用の範囲でご利用ください。
+                    本アプリは非公式の個人開発ツールであり、コミックマーケット・COMITIA等の各イベント主催者様・X社・Blueskyとは一切関係ありません。保存したお品書き画像の著作権は各サークル・作家様に帰属するため、私的利用の範囲でご利用ください。
                   </p>
                 </div>
                 <div>
@@ -193,7 +193,7 @@ export function GuideModal({ onClose, onOpenBackup }: GuideModalProps) {
                 <div>
                   <h4 className="font-bold text-slate-900">URL一括(β)機能について</h4>
                   <p className="mt-0.5 text-slate-600">
-                    「URL一括(β)」タブでのX投稿自動取得は、外部の公開読み取りAPI（FxTwitter）を利用する実験的機能です。外部側の仕様変更や制限で取得できない場合は、OS共有シートや手動登録をご利用ください。
+                    「URL一括(β)」タブでのX・Bluesky投稿の自動取得は、外部の公開読み取りAPIを利用する実験的機能です（負荷対策のため1回あたり最大20件）。外部側の仕様変更や制限で取得できない場合は、手動登録をご利用ください。
                   </p>
                 </div>
                 <div>

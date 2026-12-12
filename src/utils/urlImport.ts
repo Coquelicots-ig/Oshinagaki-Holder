@@ -25,10 +25,23 @@ export interface FetchedUrlItem {
 const X_STATUS_RE =
   /https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com)\/([A-Za-z0-9_]+)\/status\/(\d+)/i;
 
+const BSKY_POST_RE =
+  /https?:\/\/(?:www\.)?bsky\.app\/profile\/([^/?#]+)\/post\/([A-Za-z0-9]+)/i;
+
 const DIRECT_IMAGE_RE =
   /^https?:\/\/.+\.(?:png|jpe?g|webp|gif)(?:\?.*)?$/i;
 
 const PBS_TWIMG_RE = /^https?:\/\/pbs\.twimg\.com\/media\/.+/i;
+
+export function isSupportedPostUrl(url: string): boolean {
+  const u = url.trim();
+  return (
+    X_STATUS_RE.test(u) ||
+    BSKY_POST_RE.test(u) ||
+    DIRECT_IMAGE_RE.test(u) ||
+    PBS_TWIMG_RE.test(u)
+  );
+}
 
 function toHalfWidth(str: string): string {
   return str
@@ -137,6 +150,7 @@ export function suggestMatchingCircle(
       return (
         urls.includes(`x.com/${screenLower}`) ||
         urls.includes(`twitter.com/${screenLower}`) ||
+        urls.includes(`bsky.app/profile/${screenLower}`) ||
         urls.includes(`@${screenLower}`)
       );
     });
@@ -205,6 +219,194 @@ interface FxTwitterResponse {
   };
 }
 
+interface BlueskyImageView {
+  fullsize?: string;
+  thumb?: string;
+}
+
+interface BlueskyEmbedView {
+  images?: BlueskyImageView[];
+  media?: {
+    images?: BlueskyImageView[];
+  };
+}
+
+interface BlueskyThreadResponse {
+  thread?: {
+    post?: {
+      author?: {
+        handle?: string;
+        displayName?: string;
+      };
+      record?: {
+        text?: string;
+      };
+      embed?: BlueskyEmbedView;
+    };
+  };
+}
+
+async function fetchBlueskyPost(
+  id: string,
+  inputUrl: string,
+  rawActor: string,
+  rkey: string,
+  eventAreas: string[],
+  eventDays: string[],
+  existingCircles: CircleRecord[]
+): Promise<FetchedUrlItem> {
+  try {
+    let did = rawActor;
+    if (!rawActor.startsWith('did:')) {
+      const resolveRes = await fetch(
+        `https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(rawActor)}`,
+        { signal: AbortSignal.timeout(10000) }
+      );
+      if (!resolveRes.ok) {
+        return {
+          id,
+          inputUrl,
+          status: 'error',
+          error: `Blueskyアカウントを解決できませんでした（HTTP ${resolveRes.status}）`,
+          sourceUrl: inputUrl,
+          snsUrl: '',
+          authorName: '',
+          screenName: rawActor,
+          text: '',
+          photoUrls: [],
+          hint: {},
+          suggestedCircleId: null,
+        };
+      }
+      const resolved = (await resolveRes.json()) as { did?: string };
+      if (!resolved.did) {
+        return {
+          id,
+          inputUrl,
+          status: 'error',
+          error: 'BlueskyアカウントIDを取得できませんでした。',
+          sourceUrl: inputUrl,
+          snsUrl: '',
+          authorName: '',
+          screenName: rawActor,
+          text: '',
+          photoUrls: [],
+          hint: {},
+          suggestedCircleId: null,
+        };
+      }
+      did = resolved.did;
+    }
+
+    const atUri = `at://${did}/app.bsky.feed.post/${rkey}`;
+    const threadRes = await fetch(
+      `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=${encodeURIComponent(atUri)}&depth=0`,
+      { signal: AbortSignal.timeout(10000) }
+    );
+    if (!threadRes.ok) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: `Blueskyポストを取得できませんでした（HTTP ${threadRes.status}）`,
+        sourceUrl: inputUrl,
+        snsUrl: '',
+        authorName: '',
+        screenName: rawActor,
+        text: '',
+        photoUrls: [],
+        hint: {},
+        suggestedCircleId: null,
+      };
+    }
+
+    const data = (await threadRes.json()) as BlueskyThreadResponse;
+    const post = data.thread?.post;
+    if (!post) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: 'Blueskyポストの内容を取得できませんでした。',
+        sourceUrl: inputUrl,
+        snsUrl: '',
+        authorName: '',
+        screenName: rawActor,
+        text: '',
+        photoUrls: [],
+        hint: {},
+        suggestedCircleId: null,
+      };
+    }
+
+    const rawImages = post.embed?.images ?? post.embed?.media?.images ?? [];
+    const photoUrls = rawImages
+      .map((img) => img.fullsize || img.thumb)
+      .filter((u): u is string => Boolean(u));
+
+    const handle = post.author?.handle ?? rawActor;
+    const authorName = post.author?.displayName || handle;
+    const text = post.record?.text ?? '';
+    const sourceUrl = `https://bsky.app/profile/${handle}/post/${rkey}`;
+    const snsUrl = `https://bsky.app/profile/${handle}`;
+    const hint = extractSpaceHintsFromSources([text, authorName], eventAreas, eventDays);
+
+    if (photoUrls.length === 0) {
+      return {
+        id,
+        inputUrl,
+        status: 'error',
+        error: 'このポストには画像が添付されていません。',
+        sourceUrl,
+        snsUrl,
+        authorName,
+        screenName: handle,
+        text,
+        photoUrls: [],
+        hint,
+        suggestedCircleId: null,
+      };
+    }
+
+    const suggestedCircleId = suggestMatchingCircle(
+      { screenName: handle, authorName, hint },
+      existingCircles
+    );
+
+    return {
+      id,
+      inputUrl,
+      status: 'ok',
+      sourceUrl,
+      snsUrl,
+      authorName,
+      screenName: handle,
+      text,
+      photoUrls,
+      hint,
+      suggestedCircleId,
+    };
+  } catch (err) {
+    return {
+      id,
+      inputUrl,
+      status: 'error',
+      error:
+        err instanceof Error
+          ? `通信エラー: ${err.message}`
+          : 'Blueskyポスト取得中に通信エラーが発生しました。',
+      sourceUrl: inputUrl,
+      snsUrl: '',
+      authorName: '',
+      screenName: rawActor,
+      text: '',
+      photoUrls: [],
+      hint: {},
+      suggestedCircleId: null,
+    };
+  }
+}
+
 export async function fetchOshinagakiFromUrl(
   inputUrl: string,
   eventAreas: string[],
@@ -229,13 +431,28 @@ export async function fetchOshinagakiFromUrl(
     };
   }
 
+  // Case 2: Bluesky post URL via official public AppView API
+  const bskyMatch = inputUrl.match(BSKY_POST_RE);
+  if (bskyMatch) {
+    return fetchBlueskyPost(
+      id,
+      inputUrl,
+      bskyMatch[1],
+      bskyMatch[2],
+      eventAreas,
+      eventDays,
+      existingCircles
+    );
+  }
+
+  // Case 3: X / Twitter status URL via FxTwitter API
   const xMatch = inputUrl.match(X_STATUS_RE);
   if (!xMatch) {
     return {
       id,
       inputUrl,
       status: 'error',
-      error: 'XのポストURLまたは画像直リンク以外は非対応です。',
+      error: 'X・BlueskyのポストURLまたは画像直リンク以外は非対応です。',
       sourceUrl: inputUrl,
       snsUrl: '',
       authorName: '',

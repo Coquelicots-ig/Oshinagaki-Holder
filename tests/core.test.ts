@@ -5,6 +5,7 @@ import {
   extractSpaceHints,
   extractSpaceHintsFromSources,
   extractUrlsFromInput,
+  isSupportedPostUrl,
   suggestMatchingCircle,
 } from '../src/utils/urlImport.ts';
 import { compareBySpace, formatSpaceLabel } from '../src/utils/spaceSort.ts';
@@ -98,6 +99,26 @@ test('suggestMatchingCircle matches by X handle or space', () => {
       circles
     ),
     'c-space'
+  );
+});
+
+test('Bluesky post URLs are recognized and matched by profile handle', () => {
+  assert.equal(
+    isSupportedPostUrl('https://bsky.app/profile/alice.bsky.social/post/3k7abc123'),
+    true
+  );
+  assert.equal(
+    isSupportedPostUrl('https://x.com/alice/status/123456789'),
+    true
+  );
+  assert.equal(isSupportedPostUrl('https://example.com/blog'), false);
+
+  const circles = [
+    makeCircle({ id: 'c-bsky', snsUrl: 'https://bsky.app/profile/alice.bsky.social' }),
+  ];
+  assert.equal(
+    suggestMatchingCircle({ screenName: 'alice.bsky.social', authorName: '', hint: {} }, circles),
+    'c-bsky'
   );
 });
 
